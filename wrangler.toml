@@ -25,3 +25,11 @@ bucket_name = "storage-organizer-photos"
 # JOIN_CODE is a secret, not a var:
 #   production:  npx wrangler secret put JOIN_CODE
 #   local dev:   put JOIN_CODE=... in .dev.vars (see .dev.vars.example)
+
+[vars]
+# Optional: web address(es) of your Home Assistant, so the kiosk page may be shown in its iframe,
+# e.g. "http://192.168.1.50:8123". Several are space-separated. Leave empty to disable framing.
+FRAME_ANCESTORS = ""
+
+# Optional kiosk key (secret, at least 24 random characters) for the wall display:
+#   npx wrangler secret put KIOSK_KEY

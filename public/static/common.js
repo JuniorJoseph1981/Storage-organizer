@@ -18,6 +18,11 @@ export function h(tag, attrs = {}, ...kids) {
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 
+// Kiosk mode: the page was opened with ?k=<KIOSK_KEY> (e.g. inside a Home Assistant dashboard iframe).
+export const kioskKey = new URLSearchParams(location.search).get('k');
+export const kiosk = !!kioskKey;
+export const link = (path) => (kioskKey ? path + (path.includes('?') ? '&' : '?') + 'k=' + encodeURIComponent(kioskKey) : path);
+
 export function loginUrl() {
   return '/login?next=' + encodeURIComponent(location.pathname + location.search);
 }
@@ -25,10 +30,12 @@ export function loginUrl() {
 // JSON fetch. Redirects to login on 401; throws Error(message) on other failures.
 export async function api(path, { method = 'GET', body, raw } = {}) {
   const opts = { method, headers: {}, credentials: 'same-origin' };
+  if (kioskKey) opts.headers['x-kiosk-key'] = kioskKey;
   if (raw) { opts.body = raw; opts.headers['content-type'] = 'image/jpeg'; }
   else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['content-type'] = 'application/json'; }
   let res;
   try { res = await fetch(path, opts); } catch { throw new Error('No connection. Check your signal and try again.'); }
+  if (res.status === 401 && kiosk) throw new Error('The display key was not accepted');
   if (res.status === 401 && !path.startsWith('/api/login')) { location.href = loginUrl(); throw new Error('Please log in'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
@@ -46,6 +53,12 @@ export function toast(msg) {
 }
 
 export function header({ back } = {}) {
+  if (kiosk) {
+    document.body.prepend(h('header', { class: 'bar' },
+      back ? h('a', { class: 'btn link', href: link(back), 'aria-label': 'Back' }, '← Back') : null,
+      h('a', { class: 'title', href: link('/') }, h('img', { src: '/static/icon.svg', alt: '' }), 'Storage')));
+    return;
+  }
   const bar = h('header', { class: 'bar' },
     back ? h('a', { class: 'btn link', href: back, 'aria-label': 'Back' }, '← Back') : null,
     h('a', { class: 'title', href: '/' }, h('img', { src: '/static/icon.svg', alt: '' }), 'Storage'),
@@ -58,7 +71,20 @@ export function header({ back } = {}) {
   api('/api/me').then((d) => { $('#who').textContent = d.user.name; }).catch(() => {});
 }
 
-export const photoUrl = (key) => (key ? '/photo/' + key : null);
+export const photoUrl = (key) => (key ? '/photo/' + key + (kioskKey ? '?k=' + encodeURIComponent(kioskKey) : '') : null);
+
+// Vintage, flavour tags and drink-by as small chips.
+export function itemChips(it) {
+  const year = new Date().getFullYear();
+  const out = [];
+  if (it.vintage) out.push(h('span', { class: 'chip vintage' }, it.vintage));
+  for (const t of (it.tags || '').split(',').filter(Boolean)) out.push(h('span', { class: 'chip' }, t));
+  if (it.drink_by) {
+    const cls = it.drink_by < year ? ' warn' : it.drink_by === year ? ' soon' : '';
+    out.push(h('span', { class: 'chip' + cls }, (it.drink_by < year ? 'Past drink-by ' : 'Drink by ') + it.drink_by));
+  }
+  return out;
+}
 
 // Resize on the phone: longest side <= 1280 px, JPEG ~80%. Returns a Blob.
 export async function resizeImage(file, max = 1280, quality = 0.8) {

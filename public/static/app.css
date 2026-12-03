@@ -116,3 +116,16 @@ input[type=file] { display: none; }
 }
 .login-box .logo { width: 100%; max-width: 320px; height: auto; }
 .banner { display: block; width: 100%; max-width: 200px; height: auto; margin: 0 auto; }
+
+.chip.vintage { background: #efe3c8; font-weight: 600; }
+.chip.soon { background: #fde9b8; }
+.chip.warn { background: #f6d0cb; color: var(--danger); }
+.chips { margin-top: 4px; display: flex; flex-wrap: wrap; gap: 4px; }
+.chips .chip { margin: 0; }
+button.chip { min-height: 44px; padding: 0 14px; font-size: .95rem; border: 1px solid var(--line); }
+button.chip.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+.suggest { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.partial-head { margin: 22px 0 0; color: var(--muted); font-size: .95rem; border-top: 2px dashed var(--line); padding-top: 12px; }
+body.kiosk .search input { min-height: 72px; font-size: 1.5rem; }
+body.kiosk .res .nm { font-size: 1.15rem; }
+body.kiosk .banner { display: none; }

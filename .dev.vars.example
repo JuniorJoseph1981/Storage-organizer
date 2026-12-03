@@ -1,1 +1,4 @@
 JOIN_CODE=change-me-family-code
+# Optional wall-display key (24+ random characters) and Home Assistant address:
+# KIOSK_KEY=
+# FRAME_ANCESTORS=http://192.168.1.50:8123

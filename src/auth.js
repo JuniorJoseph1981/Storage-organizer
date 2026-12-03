@@ -89,6 +89,19 @@ export async function currentUser(env, request) {
   return row || null;
 }
 
+// ---- kiosk (wall display) --------------------------------------------------------
+// Optional. A long secret (KIOSK_KEY) lets a dashboard iframe browse, search and change quantities
+// without a login cookie. worker.js restricts what it may do. Wrong guesses are rate-limited.
+export async function kioskUser(env, request, provided) {
+  const secret = (env.KIOSK_KEY || '').trim();
+  if (secret.length < 24 || !provided || provided.length > 200) return null;
+  const key = `kiosk:ip:${clientIp(request)}`;
+  if (await isLimited(env, key, 20)) throw new HttpError(429, 'Too many attempts. Please wait 15 minutes and try again.');
+  if (await safeEqual(provided, secret)) return { id: null, email: '', name: 'Wine fridge display', kiosk: true };
+  await countAttempt(env, key, WINDOW);
+  return null;
+}
+
 // ---- handlers -----------------------------------------------------------------
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 

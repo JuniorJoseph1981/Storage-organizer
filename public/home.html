@@ -3,16 +3,19 @@
 <body>
 <main>
   <img class="banner" src="/static/logo.png" alt="VMC Hub: Storage Organisation">
-  <div class="search"><input id="q" type="search" placeholder="Search for an item…" enterkeyhint="search" autocomplete="off" autocapitalize="off" aria-label="Search items"></div>
+  <div class="search"><input id="q" type="search" placeholder="Search for an item or flavour…" enterkeyhint="search" autocomplete="off" autocapitalize="off" aria-label="Search items"></div>
   <div id="results" hidden></div>
   <div id="browse">
-    <div class="row">
-      <button class="primary" id="add-area" type="button">＋ New area</button>
-      <a class="btn" href="/print">🖨 Print QR</a>
+    <div id="tools">
+      <div class="row">
+        <button class="primary" id="add-area" type="button">＋ New area</button>
+        <button id="add-shelves" type="button">＋ Numbered shelves</button>
+      </div>
+      <div class="row mt"><a class="btn" href="/print">🖨 Print QR codes</a></div>
     </div>
     <h2>Areas <span id="count" class="muted"></span></h2>
     <div id="areas"></div>
-    <h2>Recent activity</h2>
+    <h2 id="activity-head">Recent activity</h2>
     <ul class="log" id="log"></ul>
   </div>
 </main>

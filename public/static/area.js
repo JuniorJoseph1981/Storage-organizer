@@ -1,7 +1,11 @@
-import { h, $, api, header, areaForm, photoPicker, savePhoto, sheet, photoUrl, toast } from './common.js';
+import { h, $, api, header, areaForm, photoPicker, savePhoto, sheet, photoUrl, toast, kiosk, link, itemChips } from './common.js';
+
+const FLAVOURS = ['fruity', 'citrus', 'berry', 'tropical', 'crisp', 'dry', 'sweet', 'light', 'full-bodied', 'oaky', 'spicy', 'floral', 'earthy', 'buttery', 'mineral', 'smoky'];
+if (kiosk) document.body.classList.add('kiosk');
 
 const areaId = location.pathname.split('/').pop();
 header({ back: '/' });
+if (kiosk) $('.fab-bar').hidden = true;
 
 let area = null;
 let items = [];
@@ -25,7 +29,7 @@ function render() {
     h('h1', {}, area.name),
     h('div', { class: 'muted' }, area.location ? '📍 ' + area.location : 'No location set'),
     area.notes ? h('p', {}, area.notes) : null,
-    h('button', { type: 'button', class: 'link', onclick: () => areaForm(area, load) }, '✏️ Edit area'),
+    kiosk ? null : h('button', { type: 'button', class: 'link', onclick: () => areaForm(area, load) }, '✏️ Edit area'),
   ].filter(Boolean));
 
   const list = [];
@@ -38,7 +42,7 @@ function render() {
   }
   $('#items').replaceChildren(...list);
 
-  $('#bottom').replaceChildren(items.length ? '' : h('button', { class: 'danger', type: 'button', onclick: removeArea }, 'Delete this area'));
+  $('#bottom').replaceChildren(items.length || kiosk ? '' : h('button', { class: 'danger', type: 'button', onclick: removeArea }, 'Delete this area'));
 }
 
 function itemCard(it) {
@@ -57,9 +61,10 @@ function itemCard(it) {
   };
   return h('div', { class: 'card item' },
     it.photo ? h('img', { class: 'thumb', src: photoUrl(it.photo), alt: '', loading: 'lazy' }) : null,
-    h('div', { class: 'info', onclick: () => itemForm(it) },
+    h('div', { class: 'info', onclick: kiosk ? null : () => itemForm(it) },
       h('div', { class: 'nm' }, it.name),
       it.detail ? h('div', {}, it.detail) : null,
+      (it.vintage || it.tags || it.drink_by) ? h('div', { class: 'chips' }, ...itemChips(it)) : null,
       it.notes ? h('div', { class: 'muted small' }, it.notes) : null),
     h('div', { class: 'stepper' },
       h('button', { type: 'button', 'aria-label': 'Remove one ' + it.name, onclick: bump(-1) }, '−'), q,
@@ -68,10 +73,28 @@ function itemCard(it) {
 
 async function itemForm(it) {
   const editing = !!it;
-  const [{ categories }, { areas }] = await Promise.all([api('/api/categories'), editing ? api('/api/areas') : { areas: [] }]).catch(() => [{ categories: [] }, { areas: [] }]);
+  const [{ categories }, { areas }, { tags: known }] = await Promise.all([
+    api('/api/categories'), editing ? api('/api/areas') : { areas: [] }, api('/api/tags'),
+  ]).catch(() => [{ categories: [] }, { areas: [] }, { tags: [] }]);
   const nameIn = h('input', { type: 'text', value: it?.name || '', maxLength: 100, required: true, autocomplete: 'off' });
-  const catIn = h('input', { type: 'text', value: it?.category || '', maxLength: 60, list: 'cat-list', placeholder: 'e.g. Light bulbs', autocomplete: 'off' });
-  const detailIn = h('input', { type: 'text', value: it?.detail || '', maxLength: 200, placeholder: 'e.g. GU10, warm white', autocomplete: 'off' });
+  const catIn = h('input', { type: 'text', value: it?.category || '', maxLength: 60, list: 'cat-list', placeholder: 'e.g. Light bulbs, Red wine', autocomplete: 'off' });
+  const detailIn = h('input', { type: 'text', value: it?.detail || '', maxLength: 200, placeholder: 'e.g. GU10 warm white, Merlot', autocomplete: 'off' });
+  const vintageIn = h('input', { type: 'text', value: it?.vintage || '', maxLength: 10, placeholder: 'e.g. 2019 or NV', autocomplete: 'off' });
+  const drinkIn = h('input', { type: 'number', value: it?.drink_by ?? '', min: 1900, max: 2200, step: 1, inputMode: 'numeric', placeholder: 'year' });
+  const tagsIn = h('input', { type: 'text', value: it?.tags ? it.tags.split(',').join(', ') : '', maxLength: 400, placeholder: 'e.g. cherry, oak, dry', autocomplete: 'off' });
+  const current = () => tagsIn.value.split(/[,;]/).map((t) => t.trim().toLowerCase()).filter(Boolean);
+  const suggestions = [...new Set([...known, ...FLAVOURS])].slice(0, 28);
+  const chipBtns = suggestions.map((t) => {
+    const b = h('button', { type: 'button', class: 'chip', onclick: () => {
+      const now = current();
+      tagsIn.value = (now.includes(t) ? now.filter((x) => x !== t) : [...now, t]).join(', ');
+      sync();
+    } }, t);
+    return b;
+  });
+  const sync = () => { const now = current(); chipBtns.forEach((b, i) => b.classList.toggle('on', now.includes(suggestions[i]))); };
+  tagsIn.addEventListener('input', sync);
+  sync();
   const qtyIn = h('input', { type: 'number', value: it ? it.quantity : 1, min: 0, max: 99999, step: 1, inputMode: 'numeric', required: true });
   const notesIn = h('textarea', { maxLength: 1000 });
   notesIn.value = it?.notes || '';
@@ -84,6 +107,9 @@ async function itemForm(it) {
     h('label', {}, 'Category ', h('small', {}, '(groups search results)')), catIn,
     h('datalist', { id: 'cat-list' }, ...categories.map((c) => h('option', { value: c }))),
     h('label', {}, 'Detail ', h('small', {}, '(size, colour, type…)')), detailIn,
+    h('label', {}, 'Vintage ', h('small', {}, '(optional)')), vintageIn,
+    h('label', {}, 'Flavours ', h('small', {}, '(tap to add, searchable)')), tagsIn, h('div', { class: 'suggest' }, ...chipBtns),
+    h('label', {}, 'Drink / use by year ', h('small', {}, '(optional)')), drinkIn,
     h('label', {}, 'Quantity'), qtyIn,
     areaSel ? [h('label', {}, 'Area'), areaSel] : null,
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
@@ -98,7 +124,7 @@ async function itemForm(it) {
     err.textContent = '';
     save.disabled = true;
     try {
-      const body = { name: nameIn.value, category: catIn.value, detail: detailIn.value, quantity: qtyIn.value, notes: notesIn.value };
+      const body = { name: nameIn.value, category: catIn.value, detail: detailIn.value, quantity: qtyIn.value, notes: notesIn.value, tags: tagsIn.value, vintage: vintageIn.value, drink_by: drinkIn.value };
       let id = it?.id;
       if (editing) {
         if (areaSel.value !== area.id) body.area_id = areaSel.value;

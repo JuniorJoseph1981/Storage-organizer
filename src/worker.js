@@ -1,11 +1,18 @@
 // Storage Organizer: one Worker serves the API, the photos and the front-end.
 import { HttpError, json } from './util.js';
-import { currentUser, register, login, logout } from './auth.js';
+import { currentUser, kioskUser, register, login, logout } from './auth.js';
 import * as api from './api.js';
 
 const PAGES = { '/': '/home.html', '/print': '/print.html' };
-// Reachable without logging in (the login page and what it needs to render).
-const PUBLIC_STATIC = new Set(['/static/app.css', '/static/login.js', '/static/common.js', '/static/icon.svg', '/static/logo.png']);
+
+// What the optional kiosk key may do: look things up and change quantities. Nothing else.
+function kioskAllowed(method, p) {
+  if (method === 'GET') {
+    return p === '/' || /^\/a\/[a-z0-9]{4,20}$/.test(p) || p.startsWith('/photo/') || /^\/api\/areas\/[a-z0-9]+$/.test(p) ||
+      ['/api/areas', '/api/search', '/api/categories', '/api/tags', '/api/me'].includes(p);
+  }
+  return method === 'POST' && /^\/api\/items\/\d{1,12}\/quantity$/.test(p);
+}
 
 const SECURITY_HEADERS = {
   'content-security-policy':
@@ -28,7 +35,7 @@ async function asset(env, request, path, cache) {
   return out;
 }
 
-async function route(request, env) {
+async function route(request, env, ctx) {
   const url = new URL(request.url);
   const { pathname } = url;
   const method = request.method;
@@ -42,17 +49,30 @@ async function route(request, env) {
   // ---- public routes ----
   if (method === 'POST' && pathname === '/api/login') return login(request, env);
   if (method === 'POST' && pathname === '/api/register') return register(request, env);
-  if (method === 'GET' && PUBLIC_STATIC.has(pathname)) return asset(env, request, pathname, 'public, no-cache');
-
-  const user = await currentUser(env, request);
+  // The app's own scripts, styles and logo are public (they hold no data); only the pages and API need login.
+  if (method === 'GET' && pathname.startsWith('/static/') && !pathname.includes('..')) {
+    return asset(env, request, pathname, 'public, no-cache');
+  }
 
   if (method === 'GET' && pathname === '/login') {
-    if (user) return Response.redirect(new URL(safeNext(url.searchParams.get('next')), url).href, 302);
+    if (await currentUser(env, request)) return Response.redirect(new URL(safeNext(url.searchParams.get('next')), url).href, 302);
     return asset(env, request, '/login.html', 'no-store');
   }
 
   const pageMatch = pathname.match(/^\/a\/[a-z0-9]{4,20}$/);
   const isPage = method === 'GET' && (PAGES[pathname] || pageMatch);
+
+  // Kiosk key: header for API calls, ?k= only for page and photo URLs (the browser can't add headers there).
+  let user = null;
+  const kioskKey = request.headers.get('x-kiosk-key') || (isPage || pathname.startsWith('/photo/') ? url.searchParams.get('k') : null);
+  if (kioskKey) {
+    user = await kioskUser(env, request, kioskKey);
+    if (user) {
+      ctx.kiosk = true;
+      if (!kioskAllowed(method, pathname)) throw new HttpError(403, 'Not available on the display');
+    }
+  }
+  if (!user) user = await currentUser(env, request);
   if (!user) {
     if (isPage) {
       const next = encodeURIComponent(pathname + url.search);
@@ -63,10 +83,6 @@ async function route(request, env) {
 
   // ---- logged-in routes ----
   if (isPage) return asset(env, request, pageMatch ? '/area.html' : PAGES[pathname], 'private, no-cache');
-  if (method === 'GET' && pathname.startsWith('/static/') && !pathname.includes('..')) {
-    return asset(env, request, pathname, 'private, no-cache');
-  }
-
   let m;
   if (method === 'GET' && (m = pathname.match(/^\/photo\/([A-Za-z0-9.]+)$/))) return api.servePhoto(env, m[1]);
   if (method === 'POST' && pathname === '/api/logout') return logout(request, env);
@@ -76,6 +92,8 @@ async function route(request, env) {
   if (method === 'POST' && pathname === '/api/areas') return api.createArea(request, env, user);
   if (method === 'GET' && pathname === '/api/search') return api.search(env, url);
   if (method === 'GET' && pathname === '/api/categories') return api.categories(env);
+  if (method === 'GET' && pathname === '/api/tags') return api.tags(env);
+  if (method === 'POST' && pathname === '/api/areas/bulk') return api.bulkAreas(request, env, user);
   if (method === 'GET' && pathname === '/api/activity') return api.activity(env);
 
   if ((m = pathname.match(/^\/api\/areas\/([a-z0-9]+)$/))) {
@@ -108,8 +126,9 @@ async function route(request, env) {
 export default {
   async fetch(request, env) {
     let res;
+    const ctx = { kiosk: false };
     try {
-      res = await route(request, env);
+      res = await route(request, env, ctx);
     } catch (e) {
       if (e instanceof HttpError) {
         const wantsHtml = (request.headers.get('accept') || '').includes('text/html');
@@ -125,6 +144,12 @@ export default {
     }
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
+    // Only a page opened with the kiosk key may be framed, and only by the address(es) in FRAME_ANCESTORS.
+    const fa = (env.FRAME_ANCESTORS || '').trim();
+    if (ctx.kiosk && /^[\w:\/.\-\[\] ]+$/.test(fa)) {
+      out.headers.set('content-security-policy', SECURITY_HEADERS['content-security-policy'].replace("frame-ancestors 'none'", `frame-ancestors ${fa}`));
+      out.headers.delete('x-frame-options');
+    }
     return out;
   },
 };

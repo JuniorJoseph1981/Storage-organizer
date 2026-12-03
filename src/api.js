@@ -3,7 +3,7 @@
 import { HttpError, now, json, readJson, text, integer, randomId, likeEscape } from './util.js';
 
 const MAX_PHOTO_BYTES = 3 * 1024 * 1024; // the browser resizes to ~200 KB; this is a safety cap
-const ITEM_COLS = 'id, area_id, name, category, detail, quantity, notes, photo, updated_at';
+const ITEM_COLS = 'id, area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, photo, updated_at';
 const AREA_ID_RE = /^[a-z0-9]{4,20}$/;
 
 // ---- helpers ------------------------------------------------------------------
@@ -12,7 +12,7 @@ async function log(env, user, action, itemName, areaName, delta = null) {
   if (action === 'qty') {
     // Fold rapid +/- taps by the same person on the same item into one log line.
     const recent = await env.DB.prepare(
-      `SELECT id FROM activity WHERE action = 'qty' AND user_id = ? AND item_name = ? AND area_name = ? AND at > ?
+      `SELECT id FROM activity WHERE action = 'qty' AND user_id IS ? AND item_name = ? AND area_name = ? AND at > ?
        ORDER BY id DESC LIMIT 1`,
     ).bind(user.id, itemName, areaName, t - 120).first();
     if (recent) {
@@ -54,8 +54,31 @@ function areaFields(body) {
   };
 }
 
+// "Cherry, OAK ; dry" -> "cherry,oak,dry"  (max 12 tags of 30 characters)
+function tagsField(value) {
+  if (Array.isArray(value)) value = value.join(',');
+  const raw = text(value, 'Flavours', { max: 400 });
+  const tags = [];
+  for (const t of raw.split(/[,;\n]/)) {
+    const tag = t.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (!tag) continue;
+    if (tag.length > 30) throw new HttpError(400, 'Each flavour must be at most 30 characters');
+    if (!tags.includes(tag)) tags.push(tag);
+  }
+  if (tags.length > 12) throw new HttpError(400, 'Use at most 12 flavours');
+  return tags.join(',');
+}
+
+function drinkBy(value) {
+  if (value === undefined || value === null || value === '') return null;
+  return integer(value, 'Drink by year', { min: 1900, max: 2200 });
+}
+
 function itemFields(body) {
   return {
+    tags: tagsField(body.tags),
+    vintage: text(body.vintage, 'Vintage', { max: 10 }),
+    drink_by: drinkBy(body.drink_by),
     name: text(body.name, 'Name', { max: 100, required: true }),
     category: text(body.category, 'Category', { max: 60 }),
     detail: text(body.detail, 'Detail', { max: 200 }),
@@ -72,6 +95,26 @@ export async function listAreas(env) {
      GROUP BY a.id ORDER BY a.name COLLATE NOCASE`,
   ).all();
   return json({ areas: results });
+}
+
+// Create "<prefix> 1" .. "<prefix> N" in one go (e.g. the shelves of a wine fridge).
+export async function bulkAreas(request, env, user) {
+  const body = await readJson(request);
+  const prefix = text(body.prefix, 'Name', { max: 60, required: true }).replace(/\s+/g, ' ');
+  const count = integer(body.count, 'Number of shelves', { min: 1, max: 40 });
+  const start = integer(body.start ?? 1, 'First number', { min: 0, max: 999 });
+  const location = text(body.location, 'Location', { max: 120 });
+  const names = Array.from({ length: count }, (_, i) => `${prefix} ${start + i}`);
+  const marks = names.map(() => '?').join(',');
+  const { results } = await env.DB.prepare(`SELECT name FROM areas WHERE name COLLATE NOCASE IN (${marks})`).bind(...names).all();
+  if (results.length) throw new HttpError(409, `Already exists: ${results.map((r) => r.name).join(', ')}`);
+  const t = now();
+  const rows = names.map((n) => ({ id: randomId(8), name: n }));
+  await env.DB.batch(rows.map((r) => env.DB.prepare(
+    'INSERT INTO areas (id, name, location, notes, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)',
+  ).bind(r.id, r.name, location, '', t, t)));
+  await log(env, user, 'area_add', '', `${names[0]} … ${names[names.length - 1]}`);
+  return json({ created: rows.length }, 201);
 }
 
 export async function showArea(env, id) {
@@ -128,9 +171,9 @@ export async function createItem(request, env, user, areaId) {
   const f = itemFields(await readJson(request));
   const t = now();
   const res = await env.DB.prepare(
-    `INSERT INTO items (area_id, name, category, detail, quantity, notes, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, t, t).run();
+    `INSERT INTO items (area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, created_at, updated_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, t, t).run();
   await log(env, user, 'add', f.name, area.name, f.quantity);
   return json({ id: res.meta.last_row_id }, 201);
 }
@@ -148,8 +191,9 @@ export async function updateItem(request, env, user, id) {
     areaName = dest.name;
   }
   await env.DB.prepare(
-    `UPDATE items SET area_id = ?, name = ?, category = ?, detail = ?, quantity = ?, notes = ?, updated_at = ? WHERE id = ?`,
-  ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, now(), id).run();
+    `UPDATE items SET area_id = ?, name = ?, category = ?, detail = ?, quantity = ?, notes = ?,
+       tags = ?, vintage = ?, drink_by = ?, updated_at = ? WHERE id = ?`,
+  ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, now(), id).run();
   await log(env, user, 'edit', f.name, areaName);
   return json({ ok: true });
 }
@@ -233,43 +277,66 @@ function variants(word) {
   return [...out];
 }
 
+const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'with', 'of', 'for', 'in', 'on', 'to', 'is', 'it', 'that', 'has', 'some']);
+
+// Loose matching: a row qualifies if it matches ANY word; `score` = how many of the words it matches.
+// The page shows rows that match every word first, then the partial matches.
 export async function search(env, url) {
   const q = (url.searchParams.get('q') || '').slice(0, 100);
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean).slice(0, 5);
-  if (!words.length) return json({ items: [], areas: [] });
+  let words = q.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const meaningful = words.filter((w) => !STOP.has(w));
+  words = [...new Set(meaningful.length ? meaningful : words)].slice(0, 5);
+  if (!words.length) return json({ items: [], areas: [], total: 0 });
 
-  const itemCols = ['i.name', 'i.category', 'i.detail', 'i.notes', 'a.name', 'a.location'];
+  const itemCols = ['i.name', 'i.category', 'i.detail', 'i.notes', 'i.tags', 'i.vintage', 'a.name', 'a.location'];
   const areaCols = ['a.name', 'a.location', 'a.notes'];
-  const build = (cols) => {
+  const likes = (w, cols) => {
+    const ors = [];
     const binds = [];
-    const clauses = words.map((w) => {
-      const ors = [];
-      for (const v of variants(w)) {
-        for (const c of cols) {
-          ors.push(`${c} LIKE ? ESCAPE '\\'`);
-          binds.push(`%${likeEscape(v)}%`);
-        }
-      }
-      return `(${ors.join(' OR ')})`;
-    });
-    return { where: clauses.join(' AND '), binds };
+    for (const v of variants(w)) for (const c of cols) { ors.push(`${c} LIKE ? ESCAPE '\\'`); binds.push(`%${likeEscape(v)}%`); }
+    return { sql: `(${ors.join(' OR ')})`, binds };
+  };
+  const anyWord = (cols) => {
+    const parts = words.map((w) => likes(w, cols));
+    return { where: parts.map((x) => x.sql).join(' OR '), binds: parts.flatMap((x) => x.binds) };
+  };
+  const allWords = (cols) => {
+    const parts = words.map((w) => likes(w, cols));
+    return { where: parts.map((x) => x.sql).join(' AND '), binds: parts.flatMap((x) => x.binds) };
   };
 
-  const it = build(itemCols);
-  const ar = build(areaCols);
+  const it = anyWord(itemCols);
+  const ar = allWords(areaCols);
   const [items, areas] = await Promise.all([
     env.DB.prepare(
-      `SELECT i.id, i.name, i.category, i.detail, i.quantity, i.notes, i.photo,
+      `SELECT i.id, i.name, i.category, i.detail, i.quantity, i.notes, i.tags, i.vintage, i.drink_by, i.photo,
               a.id AS area_id, a.name AS area_name, a.location AS area_location
        FROM items i JOIN areas a ON a.id = i.area_id
        WHERE ${it.where}
-       ORDER BY i.category COLLATE NOCASE, i.name COLLATE NOCASE, a.name COLLATE NOCASE LIMIT 300`,
+       LIMIT 400`,
     ).bind(...it.binds).all(),
     env.DB.prepare(
       `SELECT a.id, a.name, a.location FROM areas a WHERE ${ar.where} ORDER BY a.name COLLATE NOCASE LIMIT 20`,
     ).bind(...ar.binds).all(),
   ]);
-  return json({ items: items.results, areas: areas.results });
+
+  const wordVariants = words.map(variants);
+  const rows = items.results.map((r) => {
+    const hay = [r.name, r.category, r.detail, r.notes, r.tags.replace(/,/g, ' '), r.vintage, r.area_name, r.area_location]
+      .join(' ').toLowerCase();
+    const score = wordVariants.filter((vs) => vs.some((v) => hay.includes(v))).length;
+    return { ...r, score };
+  });
+  rows.sort((a, b) => b.score - a.score || a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+  return json({ items: rows.slice(0, 300), areas: areas.results, total: words.length });
+}
+
+export async function tags(env) {
+  const { results } = await env.DB.prepare("SELECT tags FROM items WHERE tags <> ''").all();
+  const counts = new Map();
+  for (const r of results) for (const t of r.tags.split(',')) counts.set(t, (counts.get(t) || 0) + 1);
+  const top = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 40).map((e) => e[0]);
+  return json({ tags: top });
 }
 
 export async function categories(env) {

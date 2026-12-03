@@ -5,6 +5,7 @@ header({ back: '/' });
 
 // A4 with 10 mm page margin leaves 190 x 277 mm of labels.
 const LAYOUTS = [
+  { id: '1x2', cols: 1, rows: 2, fs: 9, name: '2 per page: 1 × 2 (extra large, ~190 × 138 mm)' },
   { id: '2x3', cols: 2, rows: 3, fs: 5.5, name: '6 per page: 2 × 3 (large, ~95 × 92 mm)' },
   { id: '3x4', cols: 3, rows: 4, fs: 4.2, name: '12 per page: 3 × 4 (medium, ~63 × 69 mm)' },
   { id: '4x6', cols: 4, rows: 6, fs: 3.4, name: '24 per page: 4 × 6 (small, ~47 × 46 mm)' },

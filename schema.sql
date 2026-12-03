@@ -48,6 +48,9 @@ CREATE TABLE IF NOT EXISTS items (
   detail     TEXT NOT NULL DEFAULT '',       -- e.g. "GU10, warm white"
   quantity   INTEGER NOT NULL DEFAULT 1 CHECK (quantity >= 0),
   notes      TEXT NOT NULL DEFAULT '',
+  tags       TEXT NOT NULL DEFAULT '',       -- comma-separated flavour tags, e.g. "cherry,oak,dry"
+  vintage    TEXT NOT NULL DEFAULT '',       -- e.g. "2019" or "NV"
+  drink_by   INTEGER,                        -- year, optional (also "use by")
   photo      TEXT,                           -- R2 object key
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
