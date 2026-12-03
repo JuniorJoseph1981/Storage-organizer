@@ -1,0 +1,26 @@
+{
+  "name": "storage-organizer",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/JuniorJoseph1981/Storage-organizer.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "bugs": {
+    "url": "https://github.com/JuniorJoseph1981/Storage-organizer/issues"
+  },
+  "homepage": "https://github.com/JuniorJoseph1981/Storage-organizer#readme",
+  "devDependencies": {
+    "wrangler": "^4.170.0"
+  },
+  "dependencies": {
+    "qrcode-generator": "^2.0.4"
+  }
+}

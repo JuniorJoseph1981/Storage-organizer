@@ -1,0 +1,27 @@
+name = "storage-organizer"
+main = "src/worker.js"
+compatibility_date = "2025-01-01"
+
+# Static front-end. The Worker runs first for every request so that every page
+# and file is behind login (the Worker serves the files itself via env.ASSETS).
+[assets]
+directory = "./public"
+binding = "ASSETS"
+run_worker_first = true
+html_handling = "none"
+not_found_handling = "none"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "storage-organizer"
+# Replace with the id printed by `npx wrangler d1 create storage-organizer`.
+# (Local dev with `wrangler dev` works with any value.)
+database_id = "00000000-0000-0000-0000-000000000000"
+
+[[r2_buckets]]
+binding = "PHOTOS"
+bucket_name = "storage-organizer-photos"
+
+# JOIN_CODE is a secret, not a var:
+#   production:  npx wrangler secret put JOIN_CODE
+#   local dev:   put JOIN_CODE=... in .dev.vars (see .dev.vars.example)

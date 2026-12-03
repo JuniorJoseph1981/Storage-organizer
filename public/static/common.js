@@ -1,0 +1,178 @@
+// Shared helpers (no framework). Text is always inserted with textContent, never innerHTML.
+
+export function h(tag, attrs = {}, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v === false || v == null) continue;
+    if (k === 'class') el.className = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && k !== 'list') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) {
+    if (kid == null || kid === false) continue;
+    el.append(kid.nodeType ? kid : document.createTextNode(String(kid)));
+  }
+  return el;
+}
+
+export const $ = (sel, root = document) => root.querySelector(sel);
+
+export function loginUrl() {
+  return '/login?next=' + encodeURIComponent(location.pathname + location.search);
+}
+
+// JSON fetch. Redirects to login on 401; throws Error(message) on other failures.
+export async function api(path, { method = 'GET', body, raw } = {}) {
+  const opts = { method, headers: {}, credentials: 'same-origin' };
+  if (raw) { opts.body = raw; opts.headers['content-type'] = 'image/jpeg'; }
+  else if (body !== undefined) { opts.body = JSON.stringify(body); opts.headers['content-type'] = 'application/json'; }
+  let res;
+  try { res = await fetch(path, opts); } catch { throw new Error('No connection. Check your signal and try again.'); }
+  if (res.status === 401 && !path.startsWith('/api/login')) { location.href = loginUrl(); throw new Error('Please log in'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || `Error ${res.status}`);
+  return data;
+}
+
+let toastTimer;
+export function toast(msg) {
+  let t = $('#toast');
+  if (!t) { t = h('div', { id: 'toast', role: 'status' }); document.body.append(t); }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2600);
+}
+
+export function header({ back } = {}) {
+  const bar = h('header', { class: 'bar' },
+    back ? h('a', { class: 'btn link', href: back, 'aria-label': 'Back' }, '← Back') : null,
+    h('a', { class: 'title', href: '/' }, h('img', { src: '/static/icon.svg', alt: '' }), 'Storage'),
+    h('span', { class: 'who', id: 'who' }),
+    h('button', { class: 'link', type: 'button', onclick: async () => {
+      await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
+      location.href = '/login';
+    } }, 'Log out'));
+  document.body.prepend(bar);
+  api('/api/me').then((d) => { $('#who').textContent = d.user.name; }).catch(() => {});
+}
+
+export const photoUrl = (key) => (key ? '/photo/' + key : null);
+
+// Resize on the phone: longest side <= 1280 px, JPEG ~80%. Returns a Blob.
+export async function resizeImage(file, max = 1280, quality = 0.8) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+  catch {
+    bmp = await new Promise((ok, fail) => {
+      const img = new Image();
+      img.onload = () => ok(img);
+      img.onerror = () => fail(new Error('Could not read that photo'));
+      img.src = URL.createObjectURL(file);
+    });
+  }
+  const w = bmp.width || bmp.naturalWidth, hgt = bmp.height || bmp.naturalHeight;
+  const scale = Math.min(1, max / Math.max(w, hgt));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(w * scale);
+  canvas.height = Math.round(hgt * scale);
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  if (bmp.close) bmp.close();
+  const blob = await new Promise((ok) => canvas.toBlob(ok, 'image/jpeg', quality));
+  if (!blob) throw new Error('Could not process that photo');
+  return blob;
+}
+
+// A "Take photo" / "Choose photo" control pair. Keeps the chosen (resized) blob in .blob.
+export function photoPicker({ current, onChange }) {
+  const state = { blob: null, remove: false };
+  const preview = h('img', { class: 'preview', alt: '', hidden: !current, src: current || '' });
+  const note = h('div', { class: 'small muted' });
+  const handle = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      state.blob = await resizeImage(file);
+      state.remove = false;
+      preview.src = URL.createObjectURL(state.blob);
+      preview.hidden = false;
+      note.textContent = `Photo ready (${Math.round(state.blob.size / 1024)} KB)`;
+      onChange && onChange();
+    } catch (err) { note.textContent = err.message; }
+  };
+  const cam = h('input', { type: 'file', accept: 'image/*', capture: 'environment', onchange: handle });
+  const gal = h('input', { type: 'file', accept: 'image/*', onchange: handle });
+  const removeBtn = h('button', { type: 'button', class: 'danger', hidden: !current, onclick: () => {
+    state.blob = null; state.remove = true; preview.hidden = true; removeBtn.hidden = true; note.textContent = 'Photo will be removed';
+  } }, 'Remove');
+  const el = h('div', {}, preview,
+    h('div', { class: 'photo-btns' },
+      h('button', { type: 'button', onclick: () => cam.click() }, '📷 Take photo'),
+      h('button', { type: 'button', onclick: () => gal.click() }, '🖼 Choose photo'),
+      removeBtn), cam, gal, note);
+  return { el, state };
+}
+
+// Apply a picker's result to an area/item after it has been saved.
+export async function savePhoto(kindPath, picker) {
+  if (picker.state.blob) await api(kindPath, { method: 'PUT', raw: picker.state.blob });
+  else if (picker.state.remove) await api(kindPath, { method: 'DELETE' });
+}
+
+// Bottom-sheet dialog helper.
+export function sheet(title, content) {
+  const dlg = h('dialog', {}, h('h2', {}, title), content);
+  dlg.addEventListener('close', () => dlg.remove());
+  dlg.addEventListener('click', (e) => { if (e.target === dlg) dlg.close(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  return dlg;
+}
+
+// Add / edit area form. onSaved(id) is called after saving.
+export function areaForm(area, onSaved) {
+  const nameIn = h('input', { type: 'text', value: area?.name || '', maxLength: 80, required: true, autocomplete: 'off' });
+  const locIn = h('input', { type: 'text', value: area?.location || '', maxLength: 120, placeholder: 'e.g. Garage, top shelf', autocomplete: 'off' });
+  const notesIn = h('textarea', { maxLength: 1000 }, area?.notes || '');
+  notesIn.value = area?.notes || '';
+  const picker = photoPicker({ current: photoUrl(area?.photo) });
+  const err = h('div', { class: 'err', role: 'alert' });
+  const save = h('button', { class: 'primary', type: 'submit' }, 'Save');
+  const form = h('form', {},
+    h('label', {}, 'Name'), nameIn,
+    h('label', {}, 'Where is it? ', h('small', {}, '(optional)')), locIn,
+    h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
+    h('label', {}, 'Photo ', h('small', {}, '(optional)')), picker.el, err,
+    h('div', { class: 'row mt' },
+      h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), save));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    save.disabled = true;
+    try {
+      const body = { name: nameIn.value, location: locIn.value, notes: notesIn.value };
+      let id = area?.id;
+      if (id) await api('/api/areas/' + id, { method: 'PUT', body });
+      else id = (await api('/api/areas', { method: 'POST', body })).id;
+      await savePhoto(`/api/areas/${id}/photo`, picker);
+      dlg.close();
+      onSaved(id);
+    } catch (ex) { err.textContent = ex.message; save.disabled = false; }
+  });
+  const dlg = sheet(area ? 'Edit area' : 'New area', form);
+  return dlg;
+}
+
+export function timeAgo(sec) {
+  const d = Math.max(0, Date.now() / 1000 - sec);
+  if (d < 60) return 'just now';
+  if (d < 3600) return Math.floor(d / 60) + ' min ago';
+  if (d < 86400) return Math.floor(d / 3600) + ' h ago';
+  if (d < 86400 * 14) return Math.floor(d / 86400) + ' days ago';
+  return new Date(sec * 1000).toLocaleDateString();
+}

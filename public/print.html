@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#2f6f5e"><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="stylesheet" href="/static/app.css"><title>Print QR codes · Storage</title></head>
+<body>
+<main class="no-print">
+  <h1>Print QR codes</h1>
+  <p class="muted">One QR code per area, with its name underneath. Print at <strong>100% / Actual size</strong> on A4 (turn off “Fit to page”). Try plain paper first.</p>
+  <label for="layout">Labels per page</label>
+  <select id="layout"></select>
+  <label><input type="checkbox" id="guides" checked class="chk"> Dashed cut guides</label>
+  <label>Areas to print <small id="sel-count"></small></label>
+  <div class="row"><button type="button" id="all">Select all</button><button type="button" id="none">Select none</button></div>
+  <div id="picks"></div>
+  <div class="row mt"><button class="primary" id="print" type="button">🖨 Print</button></div>
+  <h2>Preview</h2>
+</main>
+<div id="sheets"></div>
+<script type="module" src="/static/print.js"></script>
+</body></html>
