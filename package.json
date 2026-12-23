@@ -1,26 +1,23 @@
 {
   "name": "storage-organizer",
   "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "description": "Home storage inventory (Cloudflare Worker + D1 + R2)",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "db:local": "wrangler d1 execute storage-organizer --local --file=schema.sql",
+    "test": "node --no-warnings tests/voice-parse.test.mjs"
   },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/JuniorJoseph1981/Storage-organizer.git"
   },
-  "keywords": [],
-  "author": "",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/JuniorJoseph1981/Storage-organizer/issues"
-  },
-  "homepage": "https://github.com/JuniorJoseph1981/Storage-organizer#readme",
   "devDependencies": {
     "wrangler": "^4.170.0"
   },
   "dependencies": {
     "qrcode-generator": "^2.0.4"
-  }
+  },
+  "private": true,
+  "type": "module"
 }

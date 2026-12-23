@@ -46,7 +46,25 @@ npx wrangler dev                        # http://localhost:8787 (local D1 + R2, 
 
 Open http://localhost:8787, choose **Create account**, enter the owner code from `.dev.vars` (`JOIN_CODE`), then create your first site.
 
-## Deploy to Cloudflare
+## Deploy from the cloud (no computer needed)
+
+A GitHub Actions workflow (`.github/workflows/deploy.yml`) creates the database and photo bucket if needed, applies `schema.sql` and deploys. All of this can be done from a phone browser.
+
+**One-time setup**
+1. In the Cloudflare dashboard: open **Workers & Pages** once and choose your `workers.dev` subdomain if asked, and enable **R2** (needs a payment card on file; the free tier still applies).
+2. Create an API token (**My Profile → API Tokens → Create Token → Custom token**) with these *Account* permissions: **Workers Scripts: Edit**, **D1: Edit**, **Workers R2 Storage: Edit**. Limit it to your one account.
+3. Copy your **Account ID** (Workers & Pages overview page).
+4. In GitHub: repository **Settings → Secrets and variables → Actions → New repository secret**, add:
+   - `CLOUDFLARE_API_TOKEN`
+   - `CLOUDFLARE_ACCOUNT_ID`
+   - `JOIN_CODE` (your owner code: make it long and private)
+5. Run it: **Actions → Deploy → Run workflow**, choosing the branch to deploy. (The button appears once the workflow file is on the default branch; before that, merge this branch into `main`, which also starts a deploy by itself.)
+
+The log of the "Deploy the Worker" step shows your app's address.
+
+**Working on the app remotely afterwards:** open a Claude Code session on the web (or edit in github.com / github.dev), make the change on a branch, and merge it into `main`. The workflow tests and deploys it automatically. Database changes that alter existing tables need their file in `migrations/` run once; `schema.sql` only creates what is missing.
+
+## Deploy from your own computer (alternative)
 
 1. **Log in** (free account is fine): `npx wrangler login`
 2. **Create the database** and paste the printed `database_id` into `wrangler.toml`:
