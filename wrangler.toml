@@ -25,6 +25,10 @@ database_id = "00000000-0000-0000-0000-000000000000"
 binding = "PHOTOS"
 id = "PHOTOS_KV_ID"
 
+# Speech-to-text for voice commands (Workers AI: free daily allowance, no payment card).
+[ai]
+binding = "AI"
+
 # JOIN_CODE is a secret, not a var:
 #   production:  npx wrangler secret put JOIN_CODE
 #   local dev:   put JOIN_CODE=... in .dev.vars (see .dev.vars.example)

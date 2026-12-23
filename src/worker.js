@@ -3,6 +3,7 @@ import { HttpError, json } from './util.js';
 import { currentUser, kioskUser, register, login, logout } from './auth.js';
 import * as api from './api.js';
 import * as sites from './sites.js';
+import { transcribe } from './voice.js';
 
 const PAGES = { '/': '/home.html', '/print': '/print.html', '/site': '/site.html' };
 
@@ -88,6 +89,8 @@ async function route(request, env, ctx) {
   if (method === 'GET' && (m = pathname.match(/^\/photo\/([A-Za-z0-9.]+)$/))) return api.servePhoto(env, user, m[1]);
   if (method === 'POST' && pathname === '/api/logout') return logout(request, env);
   if (method === 'GET' && pathname === '/api/me') return json({ user: { name: user.name, email: user.email, canCreateSites: !!user.can_create_sites } });
+
+  if (method === 'POST' && pathname === '/api/transcribe') return transcribe(request, env, user);
 
   if (method === 'GET' && pathname === '/api/sites') return sites.listSites(env, user);
   if (method === 'POST' && pathname === '/api/sites') return sites.createSite(request, env, user);
