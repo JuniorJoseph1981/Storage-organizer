@@ -1,0 +1,75 @@
+# Deploys the app to Cloudflare from GitHub, so no computer is needed.
+# Runs on every push to main, and on demand: GitHub -> Actions -> Deploy -> Run workflow (pick any branch).
+# One-time setup (repository Settings -> Secrets and variables -> Actions): see README "Deploy from the cloud".
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      JOIN_CODE: ${{ secrets.JOIN_CODE }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Check required secrets
+        run: |
+          missing=0
+          for v in CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID; do
+            if [ -z "${!v}" ]; then echo "::error::Repository secret $v is not set (see README: Deploy from the cloud)"; missing=1; fi
+          done
+          exit $missing
+
+      - run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      - name: Create the D1 database and photo store (KV) if they don't exist yet
+        run: |
+          set -e
+          find_id() { npx wrangler d1 list --json | jq -r '.[] | select(.name=="storage-organizer") | .uuid' | head -n1; }
+          DB_ID="$(find_id)"
+          if [ -z "$DB_ID" ]; then
+            npx wrangler d1 create storage-organizer
+            DB_ID="$(find_id)"
+          fi
+          [ -n "$DB_ID" ] || { echo "::error::Could not find or create the D1 database"; exit 1; }
+          sed -i "s/^database_id = .*/database_id = \"$DB_ID\"/" wrangler.toml
+          find_kv() { npx wrangler kv namespace list | jq -r '.[] | select(.title=="storage-organizer-photos") | .id' | head -n1; }
+          KV_ID="$(find_kv)"
+          if [ -z "$KV_ID" ]; then
+            npx wrangler kv namespace create storage-organizer-photos
+            KV_ID="$(find_kv)"
+          fi
+          [ -n "$KV_ID" ] || { echo "::error::Could not find or create the photo store"; exit 1; }
+          sed -i "s/PHOTOS_KV_ID/$KV_ID/" wrangler.toml
+
+      - name: Create or update the tables (safe to repeat)
+        run: npx wrangler d1 execute storage-organizer --remote --file=schema.sql
+
+      - name: Deploy the Worker
+        run: npx wrangler deploy
+
+      - name: Set the owner code (JOIN_CODE) if the secret is provided
+        run: |
+          if [ -n "$JOIN_CODE" ]; then printf '%s' "$JOIN_CODE" | npx wrangler secret put JOIN_CODE; else echo "JOIN_CODE secret not set in GitHub; leaving the Worker's existing value"; fi

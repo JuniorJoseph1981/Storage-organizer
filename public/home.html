@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="theme-color" content="#2f6f5e"><link rel="icon" href="/static/icon.svg" type="image/svg+xml"><link rel="manifest" href="/static/manifest.json"><link rel="apple-touch-icon" href="/static/apple-touch-icon.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Storage"><link rel="stylesheet" href="/static/app.css"><title>Storage</title></head>
+<body>
+<main>
+  <img class="banner" src="/static/logo.png" alt="VMC Hub: Storage Organisation">
+  <div id="sitebar" class="sitebar" hidden>
+    <select id="site" aria-label="Site"></select>
+    <a id="site-settings" class="btn link" href="/site">⚙ Site</a>
+  </div>
+  <div id="nosite" class="card" hidden>
+    <h2 class="nomargin">Welcome</h2>
+    <p>You aren’t in a site yet. A site is one place with its own inventory, such as a house or an office.</p>
+    <div class="row"><button class="primary" id="join-site" type="button">Join with a code</button><button id="new-site-0" type="button" hidden>＋ Create a site</button></div>
+  </div>
+  <div id="main" hidden>
+  <div class="search"><input id="q" type="search" placeholder="Search for an item or flavour…" enterkeyhint="search" autocomplete="off" autocapitalize="off" aria-label="Search items"></div>
+  <label id="all-wrap" class="allwrap" hidden><input type="checkbox" id="all" class="chk"> Search all my sites</label>
+  <div id="results" hidden></div>
+  <div id="browse">
+    <div id="tools">
+      <div class="row">
+        <button class="primary" id="add-area" type="button">＋ New area</button>
+        <button id="add-shelves" type="button">＋ Numbered shelves</button>
+      </div>
+      <div class="row mt"><a class="btn" href="/print">🖨 Print QR codes</a></div>
+    </div>
+    <h2>Areas <span id="count" class="muted"></span></h2>
+    <div id="areas"></div>
+    <h2 id="activity-head">Recent activity</h2>
+    <ul class="log" id="log"></ul>
+    <div id="site-tools" class="row mt"><button id="join-site-2" type="button">Join another site</button><button id="new-site" type="button" hidden>＋ New site</button></div>
+  </div>
+  </div>
+</main>
+<script type="module" src="/static/home.js"></script>
+</body></html>

@@ -1,0 +1,4 @@
+# Owner code: accounts made with it can create sites. Keep it private.
+JOIN_CODE=change-me-owner-code
+# Optional: Home Assistant address allowed to frame a site's wall-display link
+# FRAME_ANCESTORS=http://192.168.1.50:8123
