@@ -141,7 +141,9 @@ On an area page tap **🎤 Voice** (or open `/a/<id>?voice=1`, e.g. from a secon
 
 It matches what you say to items in *that box* (plurals, "G U 10" for "GU10", and words from the detail all work). A name that isn't in the box is created as a new item on "add"; on "remove" it says it can't find it. Removing more than there is takes it to zero and says so. Replies are spoken (you can mute them), and everything is logged in the activity feed under your name.
 
-Notes: it uses your phone's built-in speech recognition. On Chrome/Android the audio is processed by Google's speech service, and on iPhone by Apple's, so this is the one feature that involves a third party (nothing else in the app does); don't use it for anything you wouldn't say aloud near a voice assistant. It needs a microphone permission for the site. It works in Chrome, Edge, Android and Safari but not Firefox. On an iPhone it may not work in the installed home-screen app; use Safari if so. The typed box below the controls also works with your keyboard's own dictation button on any phone.
+Notes: the microphone stays open while the voice panel is showing, and each thing you say is sent to your own app, which turns it into text with Cloudflare Workers AI (Whisper). Recordings aren't stored by the app. The free allowance is about 200 minutes of speech a day; past it voice stops until midnight UTC, and you can still type. It needs microphone permission and a signal. Other people talking nearby can be picked up, so **Pause** when you're done; **Undo** reverses a mistake. The typed box also works with your keyboard's dictation button.
+
+Running locally: Workers AI has no local simulation, so `wrangler dev` needs `wrangler login` for voice.
 
 ## Upgrading an existing database
 

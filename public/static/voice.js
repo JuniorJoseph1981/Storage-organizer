@@ -1,10 +1,9 @@
 // Hands-free box control: "add 3 AA batteries", "remove two light bulbs", "undo".
-// Uses the browser's built-in speech recognition (no extra service in this app) with a typed/dictated fallback.
+// The microphone stays open; each spoken command is sent to the server to be turned into text.
+// Typing (or the keyboard's dictation button) works as a fallback.
 import { h, $, api, toast } from './common.js';
 import { parseCommand, matchItem, titleCase } from './voice-parse.js';
-
-const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-export const voiceSupported = !!SR;
+import { startMic, micSupported } from './voice-mic.js';
 
 // ctx: { areaId, getItems(), reload(), canCreate }
 export function openVoice(ctx) {
@@ -12,7 +11,10 @@ export function openVoice(ctx) {
   let active = false;       // listening mode on
   let speakOn = true;
   let speaking = false;
-  let recog = null;
+  let mic = null;
+  let starting = false;
+  let waiting = 0;          // clips being turned into text
+  let quietTimer;
   let last = null;          // last item touched (for "one more")
   const undo = [];
   let chain = Promise.resolve();
@@ -25,7 +27,7 @@ export function openVoice(ctx) {
     speakOn = !speakOn; speakBtn.textContent = speakOn ? '🔊 Replies on' : '🔇 Replies off'; speakBtn.classList.toggle('on', speakOn);
     if (!speakOn) speechSynthesis?.cancel();
   } }, '🔊 Replies on');
-  const micBtn = h('button', { type: 'button', class: 'primary', onclick: () => (active && recog ? pause() : resume()) }, '⏸ Pause');
+  const micBtn = h('button', { type: 'button', class: 'primary', onclick: () => (active ? pause() : resume()) }, '⏸ Pause');
   const panel = h('div', { id: 'voice', class: 'voice', role: 'region', 'aria-label': 'Voice control' },
     h('div', { class: 'v-status' }, h('span', { class: 'dot' }), state),
     heard, log,
@@ -38,27 +40,34 @@ export function openVoice(ctx) {
   document.body.append(panel);
   document.body.classList.add('voicing');
 
+  // Don't listen to our own spoken reply.
+  function unmute() {
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => { speaking = false; mic?.mute(false); }, 300);
+  }
+
   function say(msg, { speak = true, bad = false } = {}) {
     log.prepend(h('li', { class: bad ? 'bad' : '' }, (bad ? '✗ ' : '✓ ') + msg));
     while (log.children.length > 6) log.lastChild.remove();
     if (speak && speakOn && window.speechSynthesis) {
       try {
-        try { recog && recog.abort(); } catch {}
         speaking = true;
+        clearTimeout(quietTimer);
+        mic?.mute(true);
         speechSynthesis.cancel();
         const u = new SpeechSynthesisUtterance(msg);
         u.lang = navigator.language || 'en-GB';
-        u.onend = u.onerror = () => { speaking = false; if (active) startRecog(); };
+        u.onend = u.onerror = unmute;
         speechSynthesis.speak(u);
         // some browsers never fire onend; don't stay deaf
-        setTimeout(() => { if (speaking) { speaking = false; if (active && !recog) startRecog(); } }, 6000);
-      } catch { speaking = false; }
+        quietTimer = setTimeout(unmute, 6000);
+      } catch { unmute(); }
     }
   }
 
   const qtyWord = (n) => (n === 1 ? '' : n + ' ');
 
-  async function handle(raw) {
+  async function handle(raw, spoken) {
     const cmd = parseCommand(raw);
     heard.textContent = '“' + raw.trim() + '”';
     const items = ctx.getItems();
@@ -70,7 +79,8 @@ export function openVoice(ctx) {
       else { await api('/api/items/' + u.id, { method: 'DELETE' }); say(`Undone. Removed ${u.name}`); }
       return ctx.reload();
     }
-    if (cmd.intent === 'unknown') return say(`Sorry, I didn’t get “${raw.trim()}”. Try: add 3 batteries`, { bad: true });
+    // Chatter in the room is shown but not answered out loud.
+    if (cmd.intent === 'unknown') return say(`Sorry, I didn’t get “${raw.trim()}”. Try: add 3 batteries`, { bad: true, speak: !spoken });
 
     let target = cmd.phrase ? matchItem(cmd.phrase, items) : last && items.find((i) => i.id === last.id);
     if (!cmd.phrase && !target) return say('Which item? Say, for example, add 2 batteries', { bad: true });
@@ -107,47 +117,67 @@ export function openVoice(ctx) {
 
   // One command at a time, in order, even if you speak quickly.
   function enqueue(raw) {
-    chain = chain.then(() => handle(raw)).catch((e) => { try { say(e.message || 'Something went wrong', { bad: true }); } catch {} });
+    chain = chain.then(() => handle(raw)).catch(oops);
+  }
+  function oops(e) { try { say(e.message || 'Something went wrong', { bad: true }); } catch {} }
+
+  // Spoken clips are turned into text in parallel but acted on in the order they were said.
+  function hear(audio) {
+    waiting++;
+    showState();
+    const heardText = api('/api/transcribe', { method: 'POST', body: { audio, area_id: ctx.areaId } });
+    heardText.catch(() => {});
+    chain = chain.then(async () => {
+      try {
+        const { text: said } = await heardText;
+        if (said && panel.isConnected) await handle(said, true);
+      } finally { waiting--; showState(); }
+    }).catch(oops);
   }
 
   function setState(msg, listening) { state.textContent = msg; panel.classList.toggle('listening', !!listening); }
-
-  function startRecog() {
-    if (!active || speaking || !SR) return;
-    try {
-      recog = new SR();
-      recog.lang = navigator.language || 'en-GB';
-      recog.continuous = true;
-      recog.interimResults = false;
-      recog.maxAlternatives = 1;
-      recog.onstart = () => setState('Listening…', true);
-      recog.onresult = (e) => {
-        for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) enqueue(e.results[i][0].transcript);
-      };
-      recog.onerror = (e) => {
-        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          active = false;
-          setState('Microphone blocked', false);
-          heard.textContent = 'Allow the microphone for this site (browser settings), or type commands below. On iPhone, voice may not work in the installed home-screen app; open the site in Safari instead.';
-        } else if (e.error === 'audio-capture') { active = false; setState('No microphone found', false); }
-        else if (e.error === 'network') { active = false; setState('Speech service unreachable. Type commands instead.', false); }
-      };
-      recog.onend = () => { recog = null; if (active && !speaking) setTimeout(startRecog, 250); else if (!active) setState('Paused', false); };
-      recog.start();
-    } catch (e) { setState('Could not start the microphone', false); }
+  function showState(talking) {
+    if (!active) return setState('Paused', false);
+    setState(talking ? 'Hearing you…' : waiting ? 'Working…' : 'Listening…', true);
   }
 
-  function pause() { active = false; micBtn.textContent = '🎤 Resume'; setState('Paused', false); try { recog && recog.abort(); } catch {} speechSynthesis?.cancel(); }
-  function resume() { active = true; micBtn.textContent = '⏸ Pause'; startRecog(); }
-  function close() {
+  function pause() {
     active = false;
-    try { recog && recog.abort(); } catch {}
+    micBtn.textContent = '🎤 Resume';
+    mic?.stop();
+    mic = null;
+    setState('Paused', false);
     speechSynthesis?.cancel();
+  }
+
+  async function resume() {
+    if (starting) return;
+    starting = true;
+    active = true;
+    micBtn.textContent = '⏸ Pause';
+    setState('Starting…', false);
+    try {
+      const started = await startMic({ onClip: hear, onSpeech: showState });
+      if (!active || !panel.isConnected) started.stop();
+      else { mic = started; mic.mute(speaking); showState(); }
+    } catch (e) {
+      active = false;
+      micBtn.textContent = '🎤 Start';
+      if (e.name === 'NotAllowedError' || e.name === 'SecurityError') {
+        setState('Microphone blocked', false);
+        heard.textContent = 'Allow the microphone for this site (browser settings), or type commands below.';
+      } else if (e.name === 'NotFoundError') setState('No microphone found', false);
+      else setState('Tap Start to use the microphone', false);
+    } finally { starting = false; }
+  }
+
+  function close() {
+    pause();
     panel.remove();
     document.body.classList.remove('voicing');
   }
 
-  if (SR) resume();
-  else { setState('Voice not supported in this browser', false); micBtn.hidden = true; heard.textContent = 'Type or use your keyboard’s microphone button to dictate a command.'; toast('This browser has no speech recognition'); }
+  if (micSupported) resume();
+  else { setState('No microphone in this browser', false); micBtn.hidden = true; heard.textContent = 'Type or use your keyboard’s microphone button to dictate a command.'; }
   return { close };
 }

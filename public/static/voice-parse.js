@@ -82,7 +82,7 @@ export function parseCommand(raw) {
   w = w.filter((x, i) => !(i === 0 && (x === 'of' || x === 'the' || x === 'some' || x === 'x')));
   if (w[0] === 'of') w = w.slice(1);
   if (w[0] === 'the') w = w.slice(1);
-  return { intent, qty, phrase: w.join(' ').trim(), text };
+  return { intent, qty, phrase: w.join(' ').replace(/^(bottles?|cans?) of /, '').trim(), text };
 }
 
 // ---- matching a spoken name to an item in the box ----

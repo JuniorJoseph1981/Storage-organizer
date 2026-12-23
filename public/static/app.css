@@ -9,9 +9,9 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 17px/1.4 syste
 a { color: var(--brand); }
 main { max-width: 720px; margin: 0 auto; padding: 12px 14px 120px; }
 header.bar { display: flex; align-items: center; gap: 10px; max-width: 720px; margin: 0 auto; padding: 10px 14px 0; }
-header.bar .title { flex: 1; font-weight: 700; font-size: 1.1rem; text-decoration: none; color: var(--ink); display: flex; align-items: center; gap: 8px; min-width: 0; }
+header.bar .title { flex: 1 0 auto; font-weight: 700; font-size: 1.1rem; text-decoration: none; color: var(--ink); display: flex; align-items: center; gap: 8px; }
 header.bar .title img { width: 28px; height: 28px; }
-header.bar .who { color: var(--muted); font-size: .85rem; }
+header.bar .who { color: var(--muted); font-size: .85rem; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 h1 { font-size: 1.5rem; margin: .5rem 0 .2rem; overflow-wrap: anywhere; }
 h2 { font-size: 1.05rem; margin: 1.4rem 0 .5rem; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 .muted { color: var(--muted); }
@@ -160,3 +160,4 @@ body.kiosk .banner { display: none; }
 .voice .row button.on { background: var(--chip); }
 body.voicing .fab-bar { display: none; }
 body.voicing main { padding-bottom: 60vh; }
+header.bar > a.btn, header.bar > button { white-space: nowrap; }
