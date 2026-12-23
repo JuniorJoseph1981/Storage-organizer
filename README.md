@@ -152,7 +152,9 @@ New installs need neither: `schema.sql` already has everything.
 
 ## Free-tier notes
 - Workers free: 100k requests/day. D1 free: 5 GB, 5M rows read/day, 100k rows written/day. R2 free: 10 GB.
-- Photos are ~100-300 KB after resizing; the server rejects anything over 3 MB or not a real JPEG.
+- Photos are ~100-300 KB after resizing; the server rejects anything over 1 MB or not a real JPEG, and stops at 8,000 photos, so photo storage can't pass R2's free 10 GB.
+- Stay on the **Workers Free** plan: Workers and D1 then stop with an error at their limits instead of charging. R2 needs a payment card and is the only part that can bill, which the photo cap above is there to prevent. Don't share the R2 bucket with other things, and you can set a billing alert in the dashboard.
+- Not yet verified on a real deployment: the free plan allows little CPU time per request, and password hashing at sign-in is the heaviest thing the app does. If sign-in fails with "exceeded resource limits", tell Claude.
 - Search scans the items table (fine for thousands of items).
 
 ## Security summary
