@@ -71,6 +71,14 @@ export function header({ back } = {}) {
   api('/api/me').then((d) => { $('#who').textContent = d.user.name; }).catch(() => {});
 }
 
+// ---- sites ----
+export const rememberSite = (id) => { try { localStorage.setItem('siteId', id); } catch {} };
+export function pickSite(sites) {
+  let stored = null;
+  try { stored = localStorage.getItem('siteId'); } catch {}
+  return sites.find((s) => s.id === stored) || sites[0] || null;
+}
+
 export const photoUrl = (key) => (key ? '/photo/' + key + (kioskKey ? '?k=' + encodeURIComponent(kioskKey) : '') : null);
 
 // Vintage, flavour tags and drink-by as small chips.
@@ -161,7 +169,7 @@ export function sheet(title, content) {
 }
 
 // Add / edit area form. onSaved(id) is called after saving.
-export function areaForm(area, onSaved) {
+export function areaForm(area, onSaved, siteId) {
   const nameIn = h('input', { type: 'text', value: area?.name || '', maxLength: 80, required: true, autocomplete: 'off' });
   const locIn = h('input', { type: 'text', value: area?.location || '', maxLength: 120, placeholder: 'e.g. Garage, top shelf', autocomplete: 'off' });
   const notesIn = h('textarea', { maxLength: 1000 }, area?.notes || '');
@@ -181,7 +189,7 @@ export function areaForm(area, onSaved) {
     err.textContent = '';
     save.disabled = true;
     try {
-      const body = { name: nameIn.value, location: locIn.value, notes: notesIn.value };
+      const body = { name: nameIn.value, location: locIn.value, notes: notesIn.value, site_id: area?.site_id || siteId };
       let id = area?.id;
       if (id) await api('/api/areas/' + id, { method: 'PUT', body });
       else id = (await api('/api/areas', { method: 'POST', body })).id;

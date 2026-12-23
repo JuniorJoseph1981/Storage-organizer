@@ -71,7 +71,9 @@ a.card { display: block; text-decoration: none; color: inherit; }
 .cat-head { margin: 18px 2px 0; font-size: .9rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 
 .fab-bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px calc(10px + env(safe-area-inset-bottom)); background: linear-gradient(transparent, var(--bg) 35%); z-index: 6; }
-.fab-bar .btn, .fab-bar button { width: 100%; max-width: 720px; display: flex; margin: 0 auto; min-height: 58px; font-size: 1.1rem; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.fab-row { display: flex; gap: 10px; max-width: 720px; margin: 0 auto; }
+.fab-bar button { flex: 1; min-height: 58px; font-size: 1.1rem; box-shadow: 0 4px 14px rgba(0,0,0,.2); }
+.fab-bar #voice-btn { flex: 0 0 38%; }
 
 dialog { border: 0; border-radius: 18px 18px 0 0; padding: 4px 16px 20px; width: 100%; max-width: 560px; margin: auto auto 0; max-height: 92vh; background: var(--bg); color: var(--ink); }
 dialog::backdrop { background: rgba(0,0,0,.45); }
@@ -129,3 +131,32 @@ button.chip.on { background: var(--brand); color: #fff; border-color: var(--bran
 body.kiosk .search input { min-height: 72px; font-size: 1.5rem; }
 body.kiosk .res .nm { font-size: 1.15rem; }
 body.kiosk .banner { display: none; }
+
+.sitebar { display: flex; gap: 8px; align-items: center; padding-top: 8px; }
+.sitebar select { font-weight: 700; flex: 1; }
+.nomargin { margin-top: 0; }
+.allwrap { font-weight: 400; margin: 4px 0 0; display: flex; align-items: center; min-height: 44px; }
+.code { font: 700 1.5rem/1.2 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .08em; word-break: break-all; }
+.member { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 0; border-top: 1px solid var(--line); }
+.member .grow { flex: 1; min-width: 150px; }
+.member button { min-height: 44px; }
+.urlbox { width: 100%; font: .85rem ui-monospace, Menlo, Consolas, monospace; }
+.sitepill { background: #e8eaf6; border-radius: 99px; padding: 1px 10px; font-size: .8rem; }
+.nomargin2{margin:0}
+
+/* voice panel */
+.voice { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #fff; border-top: 3px solid var(--brand); padding: 12px 14px calc(12px + env(safe-area-inset-bottom)); max-height: 62vh; overflow-y: auto; box-shadow: 0 -6px 20px rgba(0,0,0,.25); }
+.voice > * { max-width: 720px; margin-left: auto; margin-right: auto; }
+.v-status { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.v-status .dot { width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
+.voice.listening .dot { background: var(--danger); animation: pulse 1.2s infinite; }
+@keyframes pulse { 50% { transform: scale(1.5); opacity: .5; } }
+.v-heard { font-size: 1.25rem; margin: 8px 0; min-height: 1.6em; overflow-wrap: anywhere; }
+.v-log { list-style: none; margin: 0 0 8px; padding: 0; font-size: 1.05rem; }
+.v-log li { padding: 4px 0; border-top: 1px solid var(--line); }
+.v-log li.bad { color: var(--danger); }
+.v-form { display: flex; gap: 8px; margin: 6px 0; }
+.v-form input { flex: 1; }
+.voice .row button.on { background: var(--chip); }
+body.voicing .fab-bar { display: none; }
+body.voicing main { padding-bottom: 60vh; }

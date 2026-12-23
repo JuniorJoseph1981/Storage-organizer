@@ -1,5 +1,5 @@
 // Accounts, sessions and rate limiting.
-import { HttpError, now, json, readJson, text, safeEqual, sha256Hex, toB64, fromB64, toB64Url } from './util.js';
+import { HttpError, now, json, readJson, text, safeEqual, sha256Hex, toB64, fromB64, toB64Url, normCode } from './util.js';
 
 // Cloudflare Workers caps PBKDF2 at 100,000 iterations.
 const PBKDF2_ITERATIONS = 100000;
@@ -19,11 +19,11 @@ export async function hashPassword(password) {
 
 // ---- rate limiting (fixed window, stored in D1) ----------------------------
 // Returns true when the caller is currently blocked. Does not count the attempt.
-async function isLimited(env, key, max) {
+export async function isLimited(env, key, max) {
   const row = await env.DB.prepare('SELECT count, reset_at FROM rate_limits WHERE key = ?').bind(key).first();
   return !!row && row.reset_at > now() && row.count >= max;
 }
-async function countAttempt(env, key, windowSec) {
+export async function countAttempt(env, key, windowSec) {
   const t = now();
   await env.DB.prepare(
     `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
@@ -33,8 +33,8 @@ async function countAttempt(env, key, windowSec) {
   ).bind(key, t + windowSec, t, t, t + windowSec).run();
 }
 
-const WINDOW = 15 * 60;
-function clientIp(request) {
+export const WINDOW = 15 * 60;
+export function clientIp(request) {
   return request.headers.get('cf-connecting-ip') || 'local';
 }
 async function guard(env, request, scope, email) {
@@ -83,21 +83,21 @@ export async function currentUser(env, request) {
   const token = readCookie(request, COOKIE);
   if (!token || token.length > 100) return null;
   const row = await env.DB.prepare(
-    `SELECT u.id, u.email, u.name FROM sessions s JOIN users u ON u.id = s.user_id
+    `SELECT u.id, u.email, u.name, u.can_create_sites FROM sessions s JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ?`,
   ).bind(await sha256Hex(token), now()).first();
   return row || null;
 }
 
 // ---- kiosk (wall display) --------------------------------------------------------
-// Optional. A long secret (KIOSK_KEY) lets a dashboard iframe browse, search and change quantities
-// without a login cookie. worker.js restricts what it may do. Wrong guesses are rate-limited.
+// Each site can have its own display key (made by a site admin). worker.js restricts what it may do,
+// and every data route only lets it touch its own site. Wrong guesses are rate-limited.
 export async function kioskUser(env, request, provided) {
-  const secret = (env.KIOSK_KEY || '').trim();
-  if (secret.length < 24 || !provided || provided.length > 200) return null;
+  if (!provided || provided.length < 24 || provided.length > 200) return null;
   const key = `kiosk:ip:${clientIp(request)}`;
   if (await isLimited(env, key, 20)) throw new HttpError(429, 'Too many attempts. Please wait 15 minutes and try again.');
-  if (await safeEqual(provided, secret)) return { id: null, email: '', name: 'Wine fridge display', kiosk: true };
+  const site = await env.DB.prepare('SELECT id FROM sites WHERE kiosk_key = ?').bind(provided).first();
+  if (site) return { id: null, email: '', name: 'Display', kiosk: true, siteId: site.id };
   await countAttempt(env, key, WINDOW);
   return null;
 }
@@ -114,19 +114,38 @@ export async function register(request, env) {
   if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email address');
   if (password.length < 8 || password.length > 200) throw new HttpError(400, 'Password must be 8 to 200 characters');
 
+  // The code is either the global JOIN_CODE (account that may create sites) or a site's join code
+  // (account that becomes a member of just that site).
   const keys = await guard(env, request, 'register', email);
-  if (!env.JOIN_CODE) throw new HttpError(500, 'JOIN_CODE secret is not set on the server');
-  if (!(await safeEqual(joinCode.trim(), env.JOIN_CODE.trim()))) {
-    await Promise.all(keys.map((k) => countAttempt(env, k, WINDOW)));
-    throw new HttpError(403, 'That family join code is not right');
+  // A site admin can invite an email address; that person may then register without any code.
+  const { results: invites } = await env.DB.prepare(
+    'SELECT site_id, role FROM invites WHERE email = ? AND created_at > ?',
+  ).bind(email, now() - 14 * 86400).all();
+  const secret = (env.JOIN_CODE || '').trim();
+  const isGlobal = !!secret && (await safeEqual(joinCode.trim(), secret));
+  let site = null;
+  if (!isGlobal && !(invites.length && !joinCode.trim())) {
+    const code = normCode(joinCode);
+    site = code.length >= 8 ? await env.DB.prepare('SELECT id FROM sites WHERE join_code = ?').bind(code).first() : null;
+    if (!site) {
+      await Promise.all(keys.map((k) => countAttempt(env, k, WINDOW)));
+      throw new HttpError(403, 'That join code is not right. If a site admin invited you, leave the code empty and use the invited email address.');
+    }
   }
   const exists = await env.DB.prepare('SELECT 1 FROM users WHERE email = ?').bind(email).first();
   if (exists) throw new HttpError(409, 'An account with that email already exists');
 
   const { hash, salt, iter } = await hashPassword(password);
+  const t = now();
   const res = await env.DB.prepare(
-    'INSERT INTO users (email, name, pw_hash, pw_salt, pw_iter, created_at) VALUES (?, ?, ?, ?, ?, ?)',
-  ).bind(email, name, hash, salt, iter, now()).run();
+    'INSERT INTO users (email, name, pw_hash, pw_salt, pw_iter, can_create_sites, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).bind(email, name, hash, salt, iter, isGlobal ? 1 : 0, t).run();
+  const uid = res.meta.last_row_id;
+  const stmts = [];
+  if (site) stmts.push(env.DB.prepare('INSERT OR IGNORE INTO memberships (site_id, user_id, role, created_at) VALUES (?, ?, ?, ?)').bind(site.id, uid, 'member', t));
+  for (const inv of invites) stmts.push(env.DB.prepare('INSERT OR REPLACE INTO memberships (site_id, user_id, role, created_at) VALUES (?, ?, ?, ?)').bind(inv.site_id, uid, inv.role, t));
+  if (invites.length) stmts.push(env.DB.prepare('DELETE FROM invites WHERE email = ?').bind(email));
+  if (stmts.length) await env.DB.batch(stmts);
   return startSession(env, request, res.meta.last_row_id, { ok: true, user: { email, name } });
 }
 

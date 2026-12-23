@@ -1,4 +1,4 @@
-import { h, $, api, header, toast } from './common.js';
+import { h, $, api, header, toast, pickSite } from './common.js';
 import qrcode from '/static/vendor/qrcode.mjs';
 
 header({ back: '/' });
@@ -77,7 +77,12 @@ $('#all').onclick = () => { areas.forEach((a) => selected.add(a.id)); renderPick
 $('#none').onclick = () => { selected.clear(); renderPicks(); renderSheets(); };
 $('#print').onclick = () => window.print();
 
-api('/api/areas').then((d) => {
+api('/api/sites').then(async (d) => {
+  const site = pickSite(d.sites);
+  if (!site) throw new Error('Join or create a site first');
+  $('#site-name').textContent = site.name;
+  return api('/api/areas?site=' + site.id);
+}).then((d) => {
   areas = d.areas;
   areas.forEach((a) => selected.add(a.id));
   renderPicks();

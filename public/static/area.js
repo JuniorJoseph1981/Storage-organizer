@@ -1,11 +1,12 @@
-import { h, $, api, header, areaForm, photoPicker, savePhoto, sheet, photoUrl, toast, kiosk, link, itemChips } from './common.js';
+import { openVoice } from './voice.js';
+import { h, $, api, header, areaForm, photoPicker, savePhoto, sheet, photoUrl, toast, kiosk, link, itemChips, rememberSite } from './common.js';
 
 const FLAVOURS = ['fruity', 'citrus', 'berry', 'tropical', 'crisp', 'dry', 'sweet', 'light', 'full-bodied', 'oaky', 'spicy', 'floral', 'earthy', 'buttery', 'mineral', 'smoky'];
 if (kiosk) document.body.classList.add('kiosk');
 
 const areaId = location.pathname.split('/').pop();
 header({ back: '/' });
-if (kiosk) $('.fab-bar').hidden = true;
+if (kiosk) $('.fab-bar').hidden = true;  // the wall display has no editing or voice
 
 let area = null;
 let items = [];
@@ -20,12 +21,14 @@ async function load() {
     return;
   }
   document.title = area.name + ' · Storage';
+  if (!kiosk) rememberSite(area.site_id);
   render();
 }
 
 function render() {
   $('#top').replaceChildren(...[
     area.photo ? h('img', { class: 'hero', src: photoUrl(area.photo), alt: 'Photo of ' + area.name }) : null,
+    h('div', { class: 'muted small' }, area.site_name),
     h('h1', {}, area.name),
     h('div', { class: 'muted' }, area.location ? '📍 ' + area.location : 'No location set'),
     area.notes ? h('p', {}, area.notes) : null,
@@ -74,7 +77,7 @@ function itemCard(it) {
 async function itemForm(it) {
   const editing = !!it;
   const [{ categories }, { areas }, { tags: known }] = await Promise.all([
-    api('/api/categories'), editing ? api('/api/areas') : { areas: [] }, api('/api/tags'),
+    api('/api/categories?site=' + area.site_id), editing ? api('/api/areas?site=' + area.site_id) : { areas: [] }, api('/api/tags?site=' + area.site_id),
   ]).catch(() => [{ categories: [] }, { areas: [] }, { tags: [] }]);
   const nameIn = h('input', { type: 'text', value: it?.name || '', maxLength: 100, required: true, autocomplete: 'off' });
   const catIn = h('input', { type: 'text', value: it?.category || '', maxLength: 60, list: 'cat-list', placeholder: 'e.g. Light bulbs, Red wine', autocomplete: 'off' });
@@ -145,4 +148,6 @@ async function removeArea() {
 }
 
 $('#add-item').onclick = () => itemForm(null);
+$('#voice-btn').onclick = () => openVoice({ areaId, getItems: () => items, reload: load, canCreate: true });
+if (new URLSearchParams(location.search).get('voice') === '1' && !kiosk) setTimeout(() => $('#voice-btn').click(), 600);
 load();

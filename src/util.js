@@ -75,5 +75,8 @@ export async function safeEqual(a, b) {
   return diff === 0;
 }
 
+// Join codes: ignore case, dashes and spaces.
+export const normCode = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 // Escape % _ \ for use inside LIKE ... ESCAPE '\'
 export const likeEscape = (s) => s.replace(/[\\%_]/g, (c) => '\\' + c);

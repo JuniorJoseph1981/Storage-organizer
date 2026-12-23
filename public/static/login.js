@@ -15,7 +15,8 @@ function setMode(m) {
   $('#code-wrap').hidden = !up;
   $('#pw-hint').hidden = !up;
   $('#name').required = up;
-  $('#code').required = up;
+  $('#code').required = false; // not needed if a site admin has invited your email
+  $('#code').placeholder = 'Leave empty if you were invited by email';
   $('#pw').autocomplete = up ? 'new-password' : 'current-password';
   $('#go').textContent = up ? 'Create account' : 'Log in';
   $('#err').textContent = '';

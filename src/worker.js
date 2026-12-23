@@ -2,14 +2,15 @@
 import { HttpError, json } from './util.js';
 import { currentUser, kioskUser, register, login, logout } from './auth.js';
 import * as api from './api.js';
+import * as sites from './sites.js';
 
-const PAGES = { '/': '/home.html', '/print': '/print.html' };
+const PAGES = { '/': '/home.html', '/print': '/print.html', '/site': '/site.html' };
 
 // What the optional kiosk key may do: look things up and change quantities. Nothing else.
 function kioskAllowed(method, p) {
   if (method === 'GET') {
     return p === '/' || /^\/a\/[a-z0-9]{4,20}$/.test(p) || p.startsWith('/photo/') || /^\/api\/areas\/[a-z0-9]+$/.test(p) ||
-      ['/api/areas', '/api/search', '/api/categories', '/api/tags', '/api/me'].includes(p);
+      ['/api/areas', '/api/search', '/api/categories', '/api/tags', '/api/me', '/api/sites'].includes(p);
   }
   return method === 'POST' && /^\/api\/items\/\d{1,12}\/quantity$/.test(p);
 }
@@ -84,20 +85,42 @@ async function route(request, env, ctx) {
   // ---- logged-in routes ----
   if (isPage) return asset(env, request, pageMatch ? '/area.html' : PAGES[pathname], 'private, no-cache');
   let m;
-  if (method === 'GET' && (m = pathname.match(/^\/photo\/([A-Za-z0-9.]+)$/))) return api.servePhoto(env, m[1]);
+  if (method === 'GET' && (m = pathname.match(/^\/photo\/([A-Za-z0-9.]+)$/))) return api.servePhoto(env, user, m[1]);
   if (method === 'POST' && pathname === '/api/logout') return logout(request, env);
-  if (method === 'GET' && pathname === '/api/me') return json({ user: { name: user.name, email: user.email } });
+  if (method === 'GET' && pathname === '/api/me') return json({ user: { name: user.name, email: user.email, canCreateSites: !!user.can_create_sites } });
 
-  if (method === 'GET' && pathname === '/api/areas') return api.listAreas(env);
+  if (method === 'GET' && pathname === '/api/sites') return sites.listSites(env, user);
+  if (method === 'POST' && pathname === '/api/sites') return sites.createSite(request, env, user);
+  if (method === 'POST' && pathname === '/api/sites/join') return sites.joinSite(request, env, user);
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})$/))) {
+    if (method === 'GET') return sites.showSite(env, user, m[1]);
+    if (method === 'PUT') return sites.renameSite(request, env, user, m[1]);
+    if (method === 'DELETE') return sites.deleteSite(request, env, user, m[1]);
+  }
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/(join-code|kiosk)$/)) && method === 'POST') {
+    return m[2] === 'kiosk' ? sites.kioskAction(request, env, user, m[1]) : sites.joinCodeAction(request, env, user, m[1]);
+  }
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/invites$/)) && method === 'POST') {
+    return sites.inviteMember(request, env, user, m[1]);
+  }
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/invites\/([^/]{3,260})$/)) && method === 'DELETE') {
+    return sites.cancelInvite(env, user, m[1], decodeURIComponent(m[2]));
+  }
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/members\/(\d{1,12})$/))) {
+    if (method === 'PUT') return sites.setMemberRole(request, env, user, m[1], Number(m[2]));
+    if (method === 'DELETE') return sites.removeMember(env, user, m[1], Number(m[2]));
+  }
+
+  if (method === 'GET' && pathname === '/api/areas') return api.listAreas(env, user, url);
   if (method === 'POST' && pathname === '/api/areas') return api.createArea(request, env, user);
-  if (method === 'GET' && pathname === '/api/search') return api.search(env, url);
-  if (method === 'GET' && pathname === '/api/categories') return api.categories(env);
-  if (method === 'GET' && pathname === '/api/tags') return api.tags(env);
+  if (method === 'GET' && pathname === '/api/search') return api.search(env, user, url);
+  if (method === 'GET' && pathname === '/api/categories') return api.categories(env, user, url);
+  if (method === 'GET' && pathname === '/api/tags') return api.tags(env, user, url);
   if (method === 'POST' && pathname === '/api/areas/bulk') return api.bulkAreas(request, env, user);
-  if (method === 'GET' && pathname === '/api/activity') return api.activity(env);
+  if (method === 'GET' && pathname === '/api/activity') return api.activity(env, user, url);
 
   if ((m = pathname.match(/^\/api\/areas\/([a-z0-9]+)$/))) {
-    if (method === 'GET') return api.showArea(env, m[1]);
+    if (method === 'GET') return api.showArea(env, user, m[1]);
     if (method === 'PUT') return api.updateArea(request, env, user, m[1]);
     if (method === 'DELETE') return api.deleteArea(env, user, m[1]);
   }
@@ -105,8 +128,8 @@ async function route(request, env, ctx) {
     return api.createItem(request, env, user, m[1]);
   }
   if ((m = pathname.match(/^\/api\/areas\/([a-z0-9]+)\/photo$/))) {
-    if (method === 'PUT') return api.putPhoto(request, env, 'areas', m[1]);
-    if (method === 'DELETE') return api.removePhoto(env, 'areas', m[1]);
+    if (method === 'PUT') return api.putPhoto(request, env, user, 'areas', m[1]);
+    if (method === 'DELETE') return api.removePhoto(env, user, 'areas', m[1]);
   }
   if ((m = pathname.match(/^\/api\/items\/(\d{1,12})$/))) {
     if (method === 'PUT') return api.updateItem(request, env, user, Number(m[1]));
@@ -116,8 +139,8 @@ async function route(request, env, ctx) {
     return api.changeQuantity(request, env, user, Number(m[1]));
   }
   if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/photo$/))) {
-    if (method === 'PUT') return api.putPhoto(request, env, 'items', Number(m[1]));
-    if (method === 'DELETE') return api.removePhoto(env, 'items', Number(m[1]));
+    if (method === 'PUT') return api.putPhoto(request, env, user, 'items', Number(m[1]));
+    if (method === 'DELETE') return api.removePhoto(env, user, 'items', Number(m[1]));
   }
 
   throw new HttpError(404, 'Not found');

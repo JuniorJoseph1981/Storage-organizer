@@ -3,7 +3,18 @@
 <body>
 <main>
   <img class="banner" src="/static/logo.png" alt="VMC Hub: Storage Organisation">
+  <div id="sitebar" class="sitebar" hidden>
+    <select id="site" aria-label="Site"></select>
+    <a id="site-settings" class="btn link" href="/site">⚙ Site</a>
+  </div>
+  <div id="nosite" class="card" hidden>
+    <h2 class="nomargin">Welcome</h2>
+    <p>You aren’t in a site yet. A site is one place with its own inventory, such as a house or an office.</p>
+    <div class="row"><button class="primary" id="join-site" type="button">Join with a code</button><button id="new-site-0" type="button" hidden>＋ Create a site</button></div>
+  </div>
+  <div id="main" hidden>
   <div class="search"><input id="q" type="search" placeholder="Search for an item or flavour…" enterkeyhint="search" autocomplete="off" autocapitalize="off" aria-label="Search items"></div>
+  <label id="all-wrap" class="allwrap" hidden><input type="checkbox" id="all" class="chk"> Search all my sites</label>
   <div id="results" hidden></div>
   <div id="browse">
     <div id="tools">
@@ -17,6 +28,8 @@
     <div id="areas"></div>
     <h2 id="activity-head">Recent activity</h2>
     <ul class="log" id="log"></ul>
+    <div id="site-tools" class="row mt"><button id="join-site-2" type="button">Join another site</button><button id="new-site" type="button" hidden>＋ New site</button></div>
+  </div>
   </div>
 </main>
 <script type="module" src="/static/home.js"></script>

@@ -1,31 +1,35 @@
-import { h, $, api, header, areaForm, photoUrl, timeAgo, toast, kiosk, link, itemChips, sheet } from './common.js';
+import { h, $, api, header, areaForm, photoUrl, timeAgo, toast, kiosk, link, itemChips, sheet, pickSite, rememberSite } from './common.js';
 
 header();
 if (kiosk) {
   document.body.classList.add('kiosk');
-  for (const el of ['#tools', '#activity-head', '#log']) $(el).hidden = true;
+  for (const el of ['#tools', '#activity-head', '#log', '#site-tools']) $(el).hidden = true;
 }
+
 const qIn = $('#q');
 let seq = 0;
+let sites = [];
+let canCreate = false;
+let site = null; // current site {id, name, role}
 
-function areaCard(a) {
+function areaCard(a, showSite) {
   return h('a', { class: 'card area-card', href: link('/a/' + a.id) },
     a.photo ? h('img', { class: 'thumb', src: photoUrl(a.photo), alt: '', loading: 'lazy' }) : null,
-    h('div', { class: 'grow' }, h('strong', {}, a.name), h('span', { class: 'muted small' }, a.location || 'No location set')),
+    h('div', { class: 'grow' }, h('strong', {}, a.name),
+      h('span', { class: 'muted small' }, a.location || 'No location set', showSite && a.site_name ? ' · ' + a.site_name : '')),
     a.item_count != null ? h('span', { class: 'badge' }, a.item_count + (a.item_count === 1 ? ' item' : ' items')) : null);
 }
 
 async function loadAreas() {
-  const { areas } = await api('/api/areas');
+  const { areas } = await api('/api/areas?site=' + site.id);
   $('#count').textContent = `(${areas.length})`;
-  const box = $('#areas');
-  box.replaceChildren(...(areas.length ? areas.map(areaCard)
+  $('#areas').replaceChildren(...(areas.length ? areas.map((a) => areaCard(a))
     : [h('p', { class: 'muted' }, 'No areas yet. Tap “New area” to add your first shelf, box or cupboard.')]));
 }
 
 const ACTIONS = { add: 'added', edit: 'edited', delete: 'removed', qty: 'changed', area_add: 'created area', area_edit: 'edited area', area_delete: 'deleted area' };
 async function loadActivity() {
-  const { activity } = await api('/api/activity');
+  const { activity } = await api('/api/activity?site=' + site.id);
   $('#log').replaceChildren(...activity.slice(0, 15).map((a) => {
     let what = a.item_name ? `“${a.item_name}”` : '';
     if (a.action === 'qty') what += ` by ${a.delta > 0 ? '+' : ''}${a.delta}`;
@@ -51,26 +55,28 @@ function groupResults(rows) {
   return [...cats.values()].sort((a, b) => b.best - a.best || a.label.localeCompare(b.label));
 }
 
-function resultBlocks(rows) {
+function resultBlocks(rows, showSite) {
   return groupResults(rows).map((cat) => h('div', { class: 'cat' }, h('h3', {}, cat.label),
     ...[...cat.items.values()].map((it) => h('div', { class: 'res' },
       h('div', { class: 'nm' }, it.name), it.detail ? h('div', { class: 'muted small' }, it.detail) : null,
       h('div', { class: 'chips' }, ...itemChips(it)),
       h('ul', {}, ...it.where.map((w) => h('li', {},
-        h('a', { href: link('/a/' + w.area_id) }, '📍 ', w.area_name, w.area_location ? h('span', { class: 'muted small' }, ' · ' + w.area_location) : null),
+        h('a', { href: link('/a/' + w.area_id) }, '📍 ', w.area_name,
+          w.area_location ? h('span', { class: 'muted small' }, ' · ' + w.area_location) : null,
+          showSite ? h('span', { class: 'sitepill' }, w.site_name) : null),
         h('span', { class: 'qty-pill' + (w.quantity === 0 ? ' zero' : '') }, '×' + w.quantity))))))));
 }
 
-function renderResults(data, q) {
+function renderResults(data, q, showSite) {
   const out = [];
-  if (data.areas.length) out.push(h('div', { class: 'cat' }, h('h3', {}, 'Areas'), ...data.areas.map(areaCard)));
+  if (data.areas.length) out.push(h('div', { class: 'cat' }, h('h3', {}, 'Areas'), ...data.areas.map((a) => areaCard(a, showSite))));
   const full = data.items.filter((i) => i.score >= data.total);
   const part = data.items.filter((i) => i.score < data.total);
-  out.push(...resultBlocks(full));
+  out.push(...resultBlocks(full, showSite));
   if (part.length) {
     if (full.length) out.push(h('p', { class: 'partial-head' }, 'Partial matches (only some of your words)'));
     else out.push(h('p', { class: 'muted' }, `Nothing matches every word of “${q}”. Closest matches first:`));
-    out.push(...resultBlocks(part));
+    out.push(...resultBlocks(part, showSite));
   }
   if (!out.length) out.push(h('p', { class: 'muted' }, `Nothing found for “${q}”.`));
   $('#results').replaceChildren(...out);
@@ -79,23 +85,23 @@ function renderResults(data, q) {
 async function doSearch() {
   const q = qIn.value.trim();
   const my = ++seq;
-  history.replaceState(null, '', q ? '?q=' + encodeURIComponent(q) : location.pathname);
+  const u = new URL(location.href);
+  if (q) u.searchParams.set('q', q); else u.searchParams.delete('q');
+  history.replaceState(null, '', u);
   $('#results').hidden = !q;
   $('#browse').hidden = !!q;
   if (!q) return;
+  const all = $('#all').checked && sites.length > 1;
   try {
-    const data = await api('/api/search?q=' + encodeURIComponent(q));
-    if (my === seq) renderResults(data, q);
+    const data = await api(`/api/search?site=${all ? 'all' : site.id}&q=` + encodeURIComponent(q));
+    if (my === seq) renderResults(data, q, all);
   } catch (e) { if (my === seq) toast(e.message); }
 }
 
 let timer;
 qIn.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(doSearch, 250); });
 qIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') { qIn.blur(); clearTimeout(timer); doSearch(); } });
-if (!kiosk) {
-  $('#add-area').onclick = () => areaForm(null, (id) => { location.href = '/a/' + id; });
-  $('#add-shelves').onclick = shelvesForm;
-}
+$('#all').onchange = doSearch;
 
 function shelvesForm() {
   const prefix = h('input', { type: 'text', maxLength: 60, placeholder: 'e.g. Wine fridge shelf', required: true, autocomplete: 'off' });
@@ -112,7 +118,7 @@ function shelvesForm() {
     e.preventDefault();
     save.disabled = true;
     try {
-      const r = await api('/api/areas/bulk', { method: 'POST', body: { prefix: prefix.value, count: count.value, location: loc.value } });
+      const r = await api('/api/areas/bulk', { method: 'POST', body: { site_id: site.id, prefix: prefix.value, count: count.value, location: loc.value } });
       dlg.close();
       toast(`Created ${r.created} shelves`);
       loadAreas();
@@ -122,7 +128,56 @@ function shelvesForm() {
   prefix.focus();
 }
 
-qIn.value = new URLSearchParams(location.search).get('q') || '';
-loadAreas().catch((e) => toast(e.message));
-if (!kiosk) loadActivity().catch(() => {});
-if (qIn.value) doSearch();
+function simpleForm(title, label, placeholder, button, onSubmit, hint) {
+  const input = h('input', { type: 'text', maxLength: 80, placeholder, required: true, autocomplete: 'off', autocapitalize: 'off' });
+  const err = h('div', { class: 'err', role: 'alert' });
+  const save = h('button', { class: 'primary', type: 'submit' }, button);
+  const form = h('form', {}, hint ? h('p', { class: 'muted small' }, hint) : null, h('label', {}, label), input, err,
+    h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), save));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    save.disabled = true;
+    try { await onSubmit(input.value); dlg.close(); } catch (ex) { err.textContent = ex.message; save.disabled = false; }
+  });
+  const dlg = sheet(title, form);
+  input.focus();
+}
+
+const joinForm = () => simpleForm('Join a site', 'Site join code', 'e.g. k3f9-x2ab-mt7q', 'Join', async (code) => {
+  const r = await api('/api/sites/join', { method: 'POST', body: { code } });
+  rememberSite(r.id);
+  location.reload();
+}, 'Ask a site admin for the join code (they find it under ⚙ Site).');
+
+const newSiteForm = () => simpleForm('New site', 'Name', 'e.g. Office, Holiday house', 'Create site', async (name) => {
+  const r = await api('/api/sites', { method: 'POST', body: { name } });
+  rememberSite(r.id);
+  location.reload();
+}, 'Each site has its own areas, items and people. You become its admin and get a join code to share.');
+
+async function init() {
+  const data = await api('/api/sites');
+  sites = data.sites;
+  canCreate = data.canCreate;
+  for (const b of ['#new-site', '#new-site-0']) $(b).hidden = !canCreate || kiosk;
+  $('#join-site').onclick = $('#join-site-2').onclick = joinForm;
+  $('#new-site').onclick = $('#new-site-0').onclick = newSiteForm;
+  site = pickSite(sites);
+  if (!site) { $('#nosite').hidden = false; return; }
+  rememberSite(site.id);
+  $('#main').hidden = false;
+  $('#sitebar').hidden = kiosk || false;
+  $('#site').replaceChildren(...sites.map((s) => h('option', { value: s.id, selected: s.id === site.id }, s.name)));
+  $('#site').onchange = () => { rememberSite($('#site').value); location.href = '/'; };
+  $('#site-settings').href = '/site?s=' + site.id;
+  $('#all-wrap').hidden = sites.length < 2;
+  if (!kiosk) {
+    $('#add-area').onclick = () => areaForm(null, (id) => { location.href = '/a/' + id; }, site.id);
+    $('#add-shelves').onclick = shelvesForm;
+    loadActivity().catch(() => {});
+  }
+  qIn.value = new URLSearchParams(location.search).get('q') || '';
+  loadAreas().catch((e) => toast(e.message));
+  if (qIn.value) doSearch();
+}
+init().catch((e) => toast(e.message));
