@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS areas (
   name       TEXT NOT NULL,
   location   TEXT NOT NULL DEFAULT '',       -- e.g. "Garage, top shelf"
   notes      TEXT NOT NULL DEFAULT '',
-  photo      TEXT,                           -- R2 object key
+  photo      TEXT,                           -- KV key
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
@@ -83,7 +83,7 @@ CREATE TABLE IF NOT EXISTS items (
   tags       TEXT NOT NULL DEFAULT '',       -- comma-separated flavour tags, e.g. "cherry,oak,dry"
   vintage    TEXT NOT NULL DEFAULT '',       -- e.g. "2019" or "NV"
   drink_by   INTEGER,                        -- year, optional (also "use by")
-  photo      TEXT,                           -- R2 object key
+  photo      TEXT,                           -- KV key
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );

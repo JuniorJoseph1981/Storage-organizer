@@ -187,6 +187,6 @@ export async function deleteSite(request, env, user, id) {
     env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id),
   ]);
   const keys = results.map((r) => r.photo);
-  for (let i = 0; i < keys.length; i += 500) await env.PHOTOS.delete(keys.slice(i, i + 500));
+  for (let i = 0; i < keys.length; i += 40) await Promise.all(keys.slice(i, i + 40).map((k) => env.PHOTOS.delete(k)));
   return json({ ok: true });
 }

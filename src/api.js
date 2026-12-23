@@ -3,9 +3,10 @@
 import { HttpError, now, json, readJson, text, integer, randomId, likeEscape } from './util.js';
 import { requireSite } from './sites.js';
 
-// Keeps R2 inside its free 10 GB: at most 8,000 photos of at most 1 MB each (the browser resizes to ~200 KB).
+// Photos live in Workers KV (free plan: 1 GB, no payment card). The browser resizes them to ~200 KB,
+// so 4,000 photos is about 800 MB. On the free plan KV refuses writes when full; it never bills.
 const MAX_PHOTO_BYTES = 1024 * 1024;
-const MAX_PHOTOS = 8000;
+const MAX_PHOTOS = 4000;
 const ITEM_COLS = 'id, area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, photo, updated_at';
 const AREA_ID_RE = /^[a-z0-9]{4,20}$/;
 
@@ -255,11 +256,11 @@ export async function putPhoto(request, env, user, kind, id) {
     const { n } = await env.DB.prepare(
       `SELECT (SELECT COUNT(*) FROM areas WHERE photo IS NOT NULL) + (SELECT COUNT(*) FROM items WHERE photo IS NOT NULL) AS n`,
     ).first();
-    if (n >= MAX_PHOTOS) throw new HttpError(507, 'Photo limit reached (this keeps the app free). Remove some photos first.');
+    if (n >= MAX_PHOTOS) throw new HttpError(507, 'Photo limit reached (this keeps the app inside free storage). Remove some photos first.');
   }
   const buf = await readJpeg(request);
   const key = randomId(24) + '.jpg'; // new key each time, so browsers can cache forever
-  await env.PHOTOS.put(key, buf, { httpMetadata: { contentType: 'image/jpeg' } });
+  await env.PHOTOS.put(key, buf);
   await env.DB.prepare(`UPDATE ${table} SET photo = ?, updated_at = ? WHERE id = ?`).bind(key, now(), id).run();
   await dropPhoto(env, row.photo);
   return json({ photo: key });
@@ -282,13 +283,12 @@ export async function servePhoto(env, user, key) {
   ).bind(key).first();
   if (!owner) throw new HttpError(404, 'Not found');
   await requireSite(env, user, owner.site_id, { missing: 'Not found' });
-  const obj = await env.PHOTOS.get(key);
-  if (!obj) throw new HttpError(404, 'Not found');
-  return new Response(obj.body, {
+  const data = await env.PHOTOS.get(key, 'arrayBuffer');
+  if (!data) throw new HttpError(404, 'Not found');
+  return new Response(data, {
     headers: {
       'content-type': 'image/jpeg',
       'cache-control': 'private, max-age=31536000, immutable',
-      'content-length': String(obj.size),
     },
   });
 }

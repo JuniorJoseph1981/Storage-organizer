@@ -3,7 +3,7 @@
 A home storage inventory for the family. Every shelf, box or cupboard ("area") gets a printed QR code; scanning it opens that area on your phone. One search box finds an item and tells you which area it is in.
 
 - **One Cloudflare Worker** serves the API and the front-end (Workers Static Assets)
-- **D1** (SQLite) for data, **R2** for photos
+- **D1** (SQLite) for data, **Workers KV** for photos (no payment card needed)
 - Plain HTML/CSS/vanilla JS, **no build step**, no third-party services
 - Runs inside the Cloudflare **free tier**
 
@@ -14,7 +14,7 @@ A home storage inventory for the family. Every shelf, box or cupboard ("area") g
 | Home | Big search box plus list of areas and recent activity |
 | Search | Matches name, category, detail, notes (and area name/location). Grouped by category, then item, with quantity and area. Plurals work ("bulbs" finds "bulb") |
 | Area page `/a/<id>` | The QR target: photo, notes, items with big **+** / **−**, add / edit / delete item, move item to another area |
-| Photos | Resized on the phone (max 1280 px JPEG) before upload, stored in R2, only served to logged-in users |
+| Photos | Resized on the phone (max 1280 px JPEG) before upload, stored in KV, only served to logged-in users |
 | Print `/print` | A4 sheet of QR codes with names (6, 12, 24 or 32 per page), generated in the browser with `qrcode-generator` |
 | Areas | Add / edit in the app. Names are unique (case-insensitive), so the same area can't be created twice |
 | Activity log | Who added, removed or changed what, and when |
@@ -41,7 +41,7 @@ wrangler.toml   bindings + settings                         .dev.vars.example  l
 npm install
 cp .dev.vars.example .dev.vars          # edit JOIN_CODE
 npx wrangler d1 execute storage-organizer --local --file=schema.sql
-npx wrangler dev                        # http://localhost:8787 (local D1 + R2, no account needed)
+npx wrangler dev                        # http://localhost:8787 (local D1 + KV, no account needed)
 ```
 
 Open http://localhost:8787, choose **Create account**, enter the owner code from `.dev.vars` (`JOIN_CODE`), then create your first site.
@@ -51,8 +51,8 @@ Open http://localhost:8787, choose **Create account**, enter the owner code from
 A GitHub Actions workflow (`.github/workflows/deploy.yml`) creates the database and photo bucket if needed, applies `schema.sql` and deploys. All of this can be done from a phone browser.
 
 **One-time setup**
-1. In the Cloudflare dashboard: open **Workers & Pages** once and choose your `workers.dev` subdomain if asked, and enable **R2** (needs a payment card on file; the free tier still applies).
-2. Create an API token (**My Profile → API Tokens → Create Token → Custom token**) with these *Account* permissions: **Workers Scripts: Edit**, **D1: Edit**, **Workers R2 Storage: Edit**. Limit it to your one account.
+1. In the Cloudflare dashboard: open **Workers & Pages** once and choose your `workers.dev` subdomain if asked, (no payment card is needed).
+2. Create an API token (**My Profile → API Tokens → Create Token → Custom token**) with these *Account* permissions: **Workers Scripts: Edit**, **D1: Edit**, **Workers KV Storage: Edit**. Limit it to your one account.
 3. Copy your **Account ID** (Workers & Pages overview page).
 4. In GitHub: repository **Settings → Secrets and variables → Actions → New repository secret**, add:
    - `CLOUDFLARE_API_TOKEN`
@@ -71,9 +71,9 @@ The log of the "Deploy the Worker" step shows your app's address.
    ```bash
    npx wrangler d1 create storage-organizer
    ```
-3. **Create the photo bucket** (name must match `wrangler.toml`; R2 must be enabled once in the dashboard):
+3. **Create the photo store** and paste the printed `id` into `wrangler.toml` in place of `PHOTOS_KV_ID`:
    ```bash
-   npx wrangler r2 bucket create storage-organizer-photos
+   npx wrangler kv namespace create storage-organizer-photos
    ```
 4. **Create the tables** in the remote database:
    ```bash
@@ -151,11 +151,11 @@ Notes: it uses your phone's built-in speech recognition. On Chrome/Android the a
 New installs need neither: `schema.sql` already has everything.
 
 ## Free-tier notes
-- Workers free: 100k requests/day. D1 free: 5 GB, 5M rows read/day, 100k rows written/day. R2 free: 10 GB.
-- Photos are ~100-300 KB after resizing; the server rejects anything over 1 MB or not a real JPEG, and stops at 8,000 photos, so photo storage can't pass R2's free 10 GB.
-- Stay on the **Workers Free** plan: Workers and D1 then stop with an error at their limits instead of charging. R2 needs a payment card and is the only part that can bill, which the photo cap above is there to prevent. Don't share the R2 bucket with other things, and you can set a billing alert in the dashboard.
-- Not yet verified on a real deployment: the free plan allows little CPU time per request, and password hashing at sign-in is the heaviest thing the app does. If sign-in fails with "exceeded resource limits", tell Claude.
+- **No payment card anywhere.** Stay on the Workers Free plan: at its limits it stops with an error instead of charging.
+- Workers: 100k requests/day. D1: 500 MB per database, 5M rows read/day, 100k written/day. KV (photos): 1 GB stored, 100k reads/day, 1,000 writes/day and 1,000 deletes/day.
+- Photos are ~100-300 KB after resizing; the server rejects anything over 1 MB or not a real JPEG, and stops at 4,000 photos.
 - Search scans the items table (fine for thousands of items).
+- Not yet verified on a real deployment: the free plan allows little CPU time per request, and password hashing at sign-in is the heaviest thing the app does. If sign-in fails with "exceeded resource limits", tell Claude.
 
 ## Security summary
 Every data route checks site membership server-side (non-members get a plain 404, so other sites' ids aren't even revealed; photos too); parameterised SQL everywhere; all input validated and length-limited; passwords PBKDF2-SHA256 (100,000 iterations, the Workers maximum) with a per-user random salt; only a hash of each session token is stored; sessions last 60 days; login limited to 5 failed attempts per email+IP and 20 per IP per 15 minutes (also applied to wrong join codes); cross-origin writes refused; strict Content-Security-Policy; every page, API call and photo requires a session (or the limited kiosk key). The app's own scripts, styles and logo are public static files; they contain no data. Pages can't be framed except a display-link page by the address in `FRAME_ANCESTORS`.

@@ -18,9 +18,12 @@ database_name = "storage-organizer"
 # (Local dev with `wrangler dev` works with any value.)
 database_id = "00000000-0000-0000-0000-000000000000"
 
-[[r2_buckets]]
+# Photos (Workers KV: free plan, no payment card). Replace the id with the one printed by
+# `npx wrangler kv namespace create storage-organizer-photos` (the deploy workflow does this itself;
+# local dev works as is).
+[[kv_namespaces]]
 binding = "PHOTOS"
-bucket_name = "storage-organizer-photos"
+id = "PHOTOS_KV_ID"
 
 # JOIN_CODE is a secret, not a var:
 #   production:  npx wrangler secret put JOIN_CODE

@@ -1,7 +1,7 @@
 {
   "name": "storage-organizer",
   "version": "1.0.0",
-  "description": "Home storage inventory (Cloudflare Worker + D1 + R2)",
+  "description": "Home storage inventory (Cloudflare Worker + D1 + KV)",
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
