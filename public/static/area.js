@@ -102,10 +102,36 @@ async function itemForm(it) {
   const notesIn = h('textarea', { maxLength: 1000 });
   notesIn.value = it?.notes || '';
   const areaSel = editing ? h('select', {}, ...areas.map((a) => h('option', { value: a.id, selected: a.id === area.id }, a.name))) : null;
-  const picker = photoPicker({ current: photoUrl(it?.photo) });
+  // Offered once a photo is chosen: read the label and fill in whatever is still empty.
+  const fillNote = h('div', { class: 'small muted', 'aria-live': 'polite' });
+  const fillBtn = h('button', { type: 'button', class: 'mt', hidden: true, onclick: fillFromPhoto }, '✨ Fill in details from photo');
+  const picker = photoPicker({ current: photoUrl(it?.photo), onChange: () => { fillBtn.hidden = false; fillNote.textContent = ''; } });
+  async function fillFromPhoto() {
+    const blob = picker.state.blob;
+    if (!blob) return;
+    fillBtn.disabled = true;
+    fillNote.textContent = 'Reading the label…';
+    try {
+      const image = await new Promise((ok, fail) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(',')[1]);
+        r.onerror = () => fail(new Error('Could not read that photo'));
+        r.readAsDataURL(blob);
+      });
+      const { suggestion: s } = await api('/api/identify', { method: 'POST', body: { image, area_id: areaId } });
+      for (const [input, value] of [[nameIn, s.name], [catIn, s.category], [detailIn, s.detail], [vintageIn, s.vintage], [tagsIn, s.flavours.join(', ')], [notesIn, s.notes]]) {
+        if (!input.value.trim() && value) input.value = value;
+      }
+      sync();
+      fillNote.textContent = 'Filled in by AI: please check it before saving.';
+    } catch (e) { fillNote.textContent = e.message; }
+    fillBtn.disabled = false;
+  }
+  const photoField = [h('label', {}, 'Photo ', h('small', {}, '(optional; a clear shot of the front label can fill in the details)')), picker.el, fillBtn, fillNote];
   const err = h('div', { class: 'err', role: 'alert' });
   const save = h('button', { class: 'primary', type: 'submit' }, 'Save');
   const form = h('form', {},
+    ...(editing ? [] : photoField),
     h('label', {}, 'Name'), nameIn,
     h('label', {}, 'Category ', h('small', {}, '(groups search results)')), catIn,
     h('datalist', { id: 'cat-list' }, ...categories.map((c) => h('option', { value: c }))),
@@ -116,7 +142,7 @@ async function itemForm(it) {
     h('label', {}, 'Quantity'), qtyIn,
     areaSel ? [h('label', {}, 'Area'), areaSel] : null,
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
-    h('label', {}, 'Photo ', h('small', {}, '(optional)')), picker.el, err,
+    ...(editing ? photoField : []), err,
     h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), save),
     editing ? h('div', { class: 'row mt' }, h('button', { type: 'button', class: 'danger', onclick: async () => {
       if (!confirm(`Delete “${it.name}”?`)) return;
@@ -139,7 +165,6 @@ async function itemForm(it) {
     } catch (ex) { err.textContent = ex.message; save.disabled = false; }
   });
   const dlg = sheet(editing ? 'Edit item' : 'Add item', form);
-  if (!editing) nameIn.focus();
 }
 
 async function removeArea() {

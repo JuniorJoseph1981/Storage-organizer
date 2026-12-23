@@ -4,6 +4,7 @@ import { currentUser, kioskUser, register, login, logout } from './auth.js';
 import * as api from './api.js';
 import * as sites from './sites.js';
 import { transcribe } from './voice.js';
+import { identify } from './wine.js';
 
 const PAGES = { '/': '/home.html', '/print': '/print.html', '/site': '/site.html' };
 
@@ -91,6 +92,7 @@ async function route(request, env, ctx) {
   if (method === 'GET' && pathname === '/api/me') return json({ user: { name: user.name, email: user.email, canCreateSites: !!user.can_create_sites } });
 
   if (method === 'POST' && pathname === '/api/transcribe') return transcribe(request, env, user);
+  if (method === 'POST' && pathname === '/api/identify') return identify(request, env, user);
 
   if (method === 'GET' && pathname === '/api/sites') return sites.listSites(env, user);
   if (method === 'POST' && pathname === '/api/sites') return sites.createSite(request, env, user);

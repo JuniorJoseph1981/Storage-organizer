@@ -131,6 +131,12 @@ A normal login can't live inside a dashboard iframe (the app refuses to be frame
 
 What the link allows: opening pages, search, viewing photos and +/− on quantities, **in that one site only**. It can't add, edit or delete anything, open the print page or settings, or see the activity log, and it can't see your other sites. Wrong guesses are rate-limited. Anyone who can read your dashboard config can read the link (and look at that site's inventory), so treat it like a Wi-Fi password; **New link** or **Turn off** (in ⚙ Site) cancels the old one immediately. Voice isn't offered on the display (iframes don't get microphone access by default).
 
+## Fill in a bottle from its photo
+
+In **Add item**, take a photo of the front label, then tap **✨ Fill in details from photo**. Name, category, grape or region, vintage, flavour words and a short note are filled into any empty fields. Check them and save; your photo is the entry's picture.
+
+It uses Cloudflare Workers AI (Gemma 4), from the photo and what the model already knows. It doesn't search the web, so it can be wrong, especially about small producers. It shares the free daily allowance with voice (very roughly a few hundred photos a day), and fails rather than bills when that runs out.
+
 ## Voice control
 
 On an area page tap **🎤 Voice** (or open `/a/<id>?voice=1`, e.g. from a second QR sticker). Say things like:
