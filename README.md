@@ -77,6 +77,14 @@ Open your address, tap **Create account**, enter your name, email, a password (8
 
 The QR codes contain the address you were on when you opened `/print`, so open the print page on your **deployed** address, not localhost. If you later add a custom domain, reprint.
 
+## Install on a phone (home-screen app)
+
+The site is an installable web app (manifest + icons, opens full-screen with the VMC Hub icon, no browser bars). Open your deployed address on the phone, log in, then:
+- **iPhone / iPad (Safari):** Share button → **Add to Home Screen**.
+- **Android (Chrome):** menu ⋮ → **Install app** (or **Add to Home screen**).
+
+It needs a connection (data is live, so there is deliberately no offline mode). Scanning a QR sticker with the camera opens the link in the browser as usual; once logged in there, the installed icon stays logged in for 60 days.
+
 ## Wine fridge on a Home Assistant dashboard
 
 Idea: make each shelf an area ("Wine fridge shelf 1…N"), add each wine as an item (category "Red wine", detail "Nebbiolo", vintage, flavour tags, quantity = bottles). Then search "oaky dry" on the dashboard and it tells you the shelf.
