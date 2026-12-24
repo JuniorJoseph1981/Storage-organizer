@@ -80,8 +80,8 @@ async function itemForm(it) {
     api('/api/categories?site=' + area.site_id), editing ? api('/api/areas?site=' + area.site_id) : { areas: [] }, api('/api/tags?site=' + area.site_id),
   ]).catch(() => [{ categories: [] }, { areas: [] }, { tags: [] }]);
   const nameIn = h('input', { type: 'text', value: it?.name || '', maxLength: 100, required: true, autocomplete: 'off' });
-  const catIn = h('input', { type: 'text', value: it?.category || '', maxLength: 60, list: 'cat-list', placeholder: 'e.g. Light bulbs, Red wine', autocomplete: 'off' });
-  const detailIn = h('input', { type: 'text', value: it?.detail || '', maxLength: 200, placeholder: 'e.g. GU10 warm white, Merlot', autocomplete: 'off' });
+  const catIn = h('input', { type: 'text', value: it?.category || '', maxLength: 60, list: 'cat-list', placeholder: area.drinks ? 'e.g. Red wine, Champagne' : 'e.g. Light bulbs', autocomplete: 'off' });
+  const detailIn = h('input', { type: 'text', value: it?.detail || '', maxLength: 200, placeholder: area.drinks ? 'e.g. Merlot, Bordeaux' : 'e.g. E27, Wi-Fi, colour changing', autocomplete: 'off' });
   const vintageIn = h('input', { type: 'text', value: it?.vintage || '', maxLength: 10, placeholder: 'e.g. 2019 or NV', autocomplete: 'off' });
   const drinkIn = h('input', { type: 'number', value: it?.drink_by ?? '', min: 1900, max: 2200, step: 1, inputMode: 'numeric', placeholder: 'year' });
   const tagsIn = h('input', { type: 'text', value: it?.tags ? it.tags.split(',').join(', ') : '', maxLength: 400, placeholder: 'e.g. cherry, oak, dry', autocomplete: 'off' });
@@ -130,19 +130,24 @@ async function itemForm(it) {
   const photoField = [h('label', {}, 'Photo ', h('small', {}, '(optional; a clear shot of the front label can fill in the details)')), picker.el, fillBtn, fillNote];
   const err = h('div', { class: 'err', role: 'alert' });
   const save = h('button', { class: 'primary', type: 'submit' }, 'Save');
+  // Wine-only fields: shown on drinks sites, or where an item already has something in them.
+  const drinks = area.drinks || !!(it && (it.tags || it.vintage || it.drink_by));
+  const wine = (...els) => (drinks ? els : []);
   const form = h('form', {},
-    ...(editing ? [] : photoField),
+    ...(editing || !drinks ? [] : photoField),
     h('label', {}, 'Name'), nameIn,
     h('label', {}, 'Category ', h('small', {}, '(groups search results)')), catIn,
     h('datalist', { id: 'cat-list' }, ...categories.map((c) => h('option', { value: c }))),
     h('label', {}, 'Detail ', h('small', {}, '(size, colour, type…)')), detailIn,
-    h('label', {}, 'Vintage ', h('small', {}, '(optional)')), vintageIn,
-    h('label', {}, 'Flavours ', h('small', {}, '(tap to add, searchable)')), tagsIn, h('div', { class: 'suggest' }, ...chipBtns),
-    h('label', {}, 'Drink / use by year ', h('small', {}, '(optional)')), drinkIn,
+    ...wine(
+      h('label', {}, 'Vintage ', h('small', {}, '(optional)')), vintageIn,
+      h('label', {}, 'Flavours ', h('small', {}, '(tap to add, searchable)')), tagsIn, h('div', { class: 'suggest' }, ...chipBtns),
+      h('label', {}, 'Drink / use by year ', h('small', {}, '(optional)')), drinkIn),
     h('label', {}, 'Quantity'), qtyIn,
     areaSel ? [h('label', {}, 'Area'), areaSel] : null,
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
-    ...(editing ? photoField : []), err,
+    ...(editing && drinks ? photoField : []),
+    ...(drinks ? [] : [h('label', {}, 'Photo ', h('small', {}, '(optional)')), picker.el]), err,
     h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), save),
     editing ? h('div', { class: 'row mt' }, h('button', { type: 'button', class: 'danger', onclick: async () => {
       if (!confirm(`Delete “${it.name}”?`)) return;

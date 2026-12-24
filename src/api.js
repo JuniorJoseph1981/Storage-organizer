@@ -1,7 +1,7 @@
 // JSON API for areas, items, photos, search and the activity log.
 // Every statement uses bound parameters; every input is validated first.
 import { HttpError, now, json, readJson, text, integer, randomId, likeEscape } from './util.js';
-import { requireSite } from './sites.js';
+import { requireSite, isDrinksSite } from './sites.js';
 
 // Photos live in Workers KV (free plan: 1 GB, no payment card). The browser resizes them to ~200 KB,
 // so 4,000 photos is about 800 MB. On the free plan KV refuses writes when full; it never bills.
@@ -135,6 +135,7 @@ export async function showArea(env, user, id) {
   const { results } = await env.DB.prepare(
     `SELECT ${ITEM_COLS} FROM items WHERE area_id = ? ORDER BY category COLLATE NOCASE, name COLLATE NOCASE`,
   ).bind(id).all();
+  area.drinks = await isDrinksSite(env, area.site_id, area.site_name);
   return json({ area, items: results });
 }
 
@@ -311,7 +312,7 @@ const STOP = new Set(['a', 'an', 'the', 'and', 'or', 'with', 'of', 'for', 'in', 
 // The page shows rows that match every word first, then the partial matches.
 export async function search(env, user, url) {
   const q = (url.searchParams.get('q') || '').slice(0, 100);
-  let words = q.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  let words = q.toLowerCase().split(/[\s,]+/).map((w) => w.replace(/(?<=\w)-(?=\w)/g, '')).filter(Boolean);
   const meaningful = words.filter((w) => !STOP.has(w));
   words = [...new Set(meaningful.length ? meaningful : words)].slice(0, 5);
 
@@ -333,7 +334,7 @@ export async function search(env, user, url) {
   const likes = (w, cols) => {
     const ors = [];
     const binds = [];
-    for (const v of variants(w)) for (const c of cols) { ors.push(`${c} LIKE ? ESCAPE '\\'`); binds.push(`%${likeEscape(v)}%`); }
+    for (const v of variants(w)) for (const c of cols) { ors.push(`REPLACE(${c}, '-', '') LIKE ? ESCAPE '\\'`); binds.push(`%${likeEscape(v)}%`); }
     return { sql: `(${ors.join(' OR ')})`, binds };
   };
   const combine = (cols, joiner) => {
@@ -361,7 +362,7 @@ export async function search(env, user, url) {
   const wordVariants = words.map(variants);
   const rows = items.results.map((r) => {
     const hay = [r.name, r.category, r.detail, r.notes, r.tags.replace(/,/g, ' '), r.vintage, r.area_name, r.area_location]
-      .join(' ').toLowerCase();
+      .join(' ').toLowerCase().replace(/-/g, '');
     const score = wordVariants.filter((vs) => vs.some((v) => hay.includes(v))).length;
     return { ...r, score };
   });

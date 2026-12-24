@@ -105,6 +105,7 @@ async function route(request, env, ctx) {
   if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/(join-code|kiosk)$/)) && method === 'POST') {
     return m[2] === 'kiosk' ? sites.kioskAction(request, env, user, m[1]) : sites.joinCodeAction(request, env, user, m[1]);
   }
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/drinks$/)) && method === 'PUT') return sites.setDrinks(request, env, user, m[1]);
   if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/invites$/)) && method === 'POST') {
     return sites.inviteMember(request, env, user, m[1]);
   }

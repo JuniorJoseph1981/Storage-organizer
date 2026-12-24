@@ -2,7 +2,7 @@
 // The microphone stays open; each spoken command is sent to the server to be turned into text.
 // Typing (or the keyboard's dictation button) works as a fallback.
 import { h, $, api, toast } from './common.js';
-import { parseCommand, matchItem, titleCase } from './voice-parse.js';
+import { parseCommand, sameName, findItems, titleCase } from './voice-parse.js';
 import { startMic, micSupported } from './voice-mic.js';
 
 // ctx: { areaId, getItems(), reload(), canCreate }
@@ -82,7 +82,16 @@ export function openVoice(ctx) {
     // Chatter in the room is shown but not answered out loud.
     if (cmd.intent === 'unknown') return say(`Sorry, I didn’t get “${raw.trim()}”. Try: add 3 batteries`, { bad: true, speak: !spoken });
 
-    let target = cmd.phrase ? matchItem(cmd.phrase, items) : last && items.find((i) => i.id === last.id);
+    // Adding only goes to an item with that very name; anything else becomes its own item.
+    // Removing and setting may use a shorter name, as long as it can only mean one item.
+    let target = null;
+    if (!cmd.phrase) target = last && items.find((i) => i.id === last.id);
+    else if (cmd.intent === 'add') target = items.find((i) => sameName(cmd.phrase, i));
+    else {
+      const found = findItems(cmd.phrase, items);
+      if (found.length > 1) return say(`Which one? ${found.slice(0, 4).map((i) => i.name).join(', or ')}`, { bad: true });
+      target = found[0];
+    }
     if (!cmd.phrase && !target) return say('Which item? Say, for example, add 2 batteries', { bad: true });
 
     if (cmd.intent === 'add') {

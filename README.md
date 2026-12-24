@@ -137,6 +137,12 @@ In **Add item**, take a photo of the front label, then tap **✨ Fill in details
 
 It uses Cloudflare Workers AI (Gemma 4), from the photo and what the model already knows. It doesn't search the web, so it can be wrong, especially about small producers. It shares the free daily allowance with voice (very roughly a few hundred photos a day), and fails rather than bills when that runs out.
 
+## Names, and wine & drinks fields
+
+Items keep the exact name you give them. Saying "add 2 Zigbee bulbs" makes its own item, even if the box already has "Bulbs". Searching "E27 bulbs" lists every E27 kind. When removing, a shorter name works if only one item fits; otherwise it asks which one.
+
+Flavours, vintage, drink-by year and label photo fill-in appear only on wine & drinks sites: those with wine, bar, cellar, drinks or champagne in the name, or switched on in **⚙ Site → Wine & drinks**.
+
 ## Voice control
 
 On an area page tap **🎤 Voice** (or open `/a/<id>?voice=1`, e.g. from a second QR sticker). Say things like:
@@ -145,7 +151,7 @@ On an area page tap **🎤 Voice** (or open `/a/<id>?voice=1`, e.g. from a secon
 - "set batteries to 10", "one more", "one less", "another one" (applies to the last item you named)
 - "undo", "stop listening"
 
-It matches what you say to items in *that box* (plurals, "G U 10" for "GU10", and words from the detail all work). A name that isn't in the box is created as a new item on "add"; on "remove" it says it can't find it. Removing more than there is takes it to zero and says so. Replies are spoken (you can mute them), and everything is logged in the activity feed under your name.
+It matches what you say to items in *that box* (plurals, spacing and hyphens don't matter). "Add" only goes to an item with that exact name, otherwise it creates one; "remove" says if it can't find it or needs to know which. Removing more than there is takes it to zero and says so. Replies are spoken (you can mute them), and everything is logged in the activity feed under your name.
 
 Notes: the microphone stays open while the voice panel is showing, and each thing you say is sent to your own app, which turns it into text with Cloudflare Workers AI (Whisper). Recordings aren't stored by the app. The free allowance is about 200 minutes of speech a day; past it voice stops until midnight UTC, and you can still type. It needs microphone permission and a signal. Other people talking nearby can be picked up, so **Pause** when you're done; **Undo** reverses a mistake. The typed box also works with your keyboard's dictation button.
 

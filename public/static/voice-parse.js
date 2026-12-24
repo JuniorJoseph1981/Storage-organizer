@@ -88,39 +88,37 @@ export function parseCommand(raw) {
 // ---- matching a spoken name to an item in the box ----
 const strip = (s) => s.replace(/[^a-z0-9]/g, '');
 function norm(s) {
-  return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map((t) => {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/colour/g, 'color').replace(/&/g, ' and ').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map((t) => {
     if (t.length > 3 && t.endsWith('ies')) return t.slice(0, -3) + 'y';
+    if (t.length > 4 && /(ch|sh|x|ss)es$/.test(t)) return t.slice(0, -2);
     if (t.length > 3 && t.endsWith('s') && !t.endsWith('ss')) return t.slice(0, -1);
     return t;
   });
 }
 
-export function scoreItem(phrase, item) {
+const compact = (words) => strip(words.join(''));
+const sorted = (words) => words.slice().sort().join(' ');
+
+// Is this the item's own name? Plurals, spacing, hyphens, accents and word order don't matter;
+// every extra or missing word does ("Zigbee bulbs" is not "Bulbs").
+export function sameName(phrase, item) {
   const p = norm(phrase);
-  if (!p.length) return 0;
-  const name = norm(item.name);
-  const pS = strip(p.join(''));
-  const nS = strip(name.join(''));
-  if (!pS || !nS) return 0;
-  if (pS === nS) return 100;
-  if (nS.includes(pS) || pS.includes(nS)) return 80 - Math.min(20, Math.abs(nS.length - pS.length));
-  const all = new Set([...name, ...norm(item.detail), ...norm(item.category), ...norm(item.tags)]);
-  const nameSet = new Set(name);
-  const hit = p.filter((t) => all.has(t) || [...all].some((a) => strip(a) === strip(t)));
-  const coverage = hit.length / p.length;
-  if (coverage < 0.66) return 0;
-  const nameHit = p.filter((t) => nameSet.has(t)).length / p.length;
-  return 45 * coverage + 15 * nameHit;
+  const n = norm(item.name);
+  if (!p.length || !n.length) return false;
+  return compact(p) === compact(n) || sorted(p) === sorted(n);
 }
 
-export function matchItem(phrase, items, threshold = 40) {
-  let best = null;
-  let bestScore = 0;
-  for (const it of items) {
-    const s = scoreItem(phrase, it);
-    if (s > bestScore || (s === bestScore && best && it.name.length < best.name.length)) { best = it; bestScore = s; }
-  }
-  return bestScore >= threshold ? best : null;
+// Items that have every spoken word somewhere (name, detail, category, tags).
+export function findItems(phrase, items) {
+  const p = norm(phrase);
+  if (!p.length) return [];
+  const exact = items.filter((it) => sameName(phrase, it));
+  if (exact.length) return exact;
+  return items.filter((it) => {
+    const words = [it.name, it.detail, it.category, it.tags].flatMap(norm);
+    const whole = compact(norm(it.name));
+    return whole.includes(compact(p)) || p.every((t) => words.includes(t) || (t.length > 2 && whole.includes(t)));
+  });
 }
 
 export const titleCase = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());

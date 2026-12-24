@@ -37,6 +37,14 @@ function render() {
       await api('/api/sites/' + siteId, { method: 'PUT', body: { name: nameIn.value } }); toast('Renamed'); load();
     }) }, 'Save name'))));
 
+    out.push(section('Wine & drinks',
+      h('p', { class: 'muted small' }, data.drinks
+        ? 'On: items here have flavours, vintage, drink-by year and “Fill in details from photo”.'
+        : 'Off: items here have only the plain storage fields.'),
+      h('button', { type: 'button', onclick: run(async () => {
+        await api(`/api/sites/${siteId}/drinks`, { method: 'PUT', body: { on: !data.drinks } }); load();
+      }) }, data.drinks ? 'Turn off' : 'Turn on')));
+
     out.push(section('Join code',
       h('p', { class: 'muted small' }, 'Give this code to people who should be in this site. They enter it when they create an account, or under “Join a site”. Anyone with it can join, so only share it with people you want here, and close it afterwards if you like.'),
       data.join_code ? h('div', { class: 'code' }, fmtCode(data.join_code)) : h('p', {}, 'Joining by code is closed.'),

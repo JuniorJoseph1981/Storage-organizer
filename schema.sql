@@ -40,6 +40,12 @@ CREATE TABLE IF NOT EXISTS sites (
   created_at INTEGER NOT NULL
 );
 
+-- Per-site switches. No row means the default (worked out from the site's name).
+CREATE TABLE IF NOT EXISTS site_settings (
+  site_id    TEXT PRIMARY KEY,
+  drinks     INTEGER NOT NULL                -- 1: show wine & drinks fields (flavours, vintage, label photo)
+);
+
 CREATE TABLE IF NOT EXISTS memberships (
   site_id    TEXT NOT NULL REFERENCES sites(id) ON DELETE CASCADE,
   user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,

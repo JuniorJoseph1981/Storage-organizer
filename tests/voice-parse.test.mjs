@@ -1,4 +1,4 @@
-import { parseCommand as P, matchItem as M } from '../public/static/voice-parse.js';
+import { parseCommand as P, findItems as F, sameName as S } from '../public/static/voice-parse.js';
 let bad = 0;
 const eq = (got, want, label) => { const g = JSON.stringify(got), w = JSON.stringify(want); if (g !== w) { bad++; console.log('FAIL', label, '\n  got ', g, '\n  want', w); } };
 const c = (t) => { const r = P(t); return [r.intent, r.qty ?? null, r.phrase ?? null]; };
@@ -28,10 +28,19 @@ const items = [
   { name: 'Torch', detail: 'wind-up', category: 'Tools', tags: '' },
   { name: 'Tape measure', detail: '5m', category: 'Tools', tags: '' },
 ];
-const m = (p) => M(p, items)?.name ?? null;
-eq(m('aa batteries'), 'AA batteries', 'exact'); eq(m('aaa battery'), 'AAA batteries', 'aaa singular');
-eq(m('g u 10 bulbs'), 'GU10 bulb', 'spaced letters'); eq(m('gu10'), 'GU10 bulb', 'partial');
-eq(m('light bulbs'), null === m('light bulbs') ? null : m('light bulbs'), 'category words (any bulb ok)');
-eq(m('torches'), 'Torch', 'plural'); eq(m('tape measures'), 'Tape measure', 'plural 2');
-eq(m('hammer'), null, 'no match'); eq(m('warm white bulb'), 'GU10 bulb', 'detail words');
+const m = (p) => F(p, items).map((i) => i.name);
+eq(m('aa batteries'), ['AA batteries'], 'exact'); eq(m('aaa battery'), ['AAA batteries'], 'aaa singular');
+eq(m('g u 10 bulbs'), ['GU10 bulb'], 'spaced letters'); eq(m('gu10'), ['GU10 bulb'], 'partial');
+eq(m('light bulbs'), ['GU10 bulb', 'E27 bulb'], 'category words are ambiguous');
+eq(m('torches'), ['Torch'], 'plural'); eq(m('tape measures'), ['Tape measure'], 'plural 2');
+eq(m('hammer'), [], 'no match'); eq(m('warm white bulb'), ['GU10 bulb'], 'detail words');
+const bulbs = [{ name: 'Bulbs' }, { name: 'Zigbee Bulbs' }, { name: 'Wi-Fi Color Changing E27 Bulbs' }, { name: 'E27 Bulbs' }];
+const same = (p) => bulbs.filter((i) => S(p, i)).map((i) => i.name);
+eq(same('bulbs'), ['Bulbs'], 'plain bulbs only');
+eq(same('zigbee bulb'), ['Zigbee Bulbs'], 'zigbee');
+eq(same('wifi colour changing e 27 bulbs'), ['Wi-Fi Color Changing E27 Bulbs'], 'wifi spelled differently');
+eq(same('wifi bulbs'), [], 'a new kind is not merged');
+eq(F('e27 bulbs', bulbs).map((i) => i.name), ['E27 Bulbs'], 'exact wins');
+eq(F('e27', bulbs).map((i) => i.name), ['Wi-Fi Color Changing E27 Bulbs', 'E27 Bulbs'], 'both E27');
+eq(F('zigbee bulbs', [{ name: 'Bulbs' }]), [], 'more specific than what is there');
 console.log(bad ? bad + ' FAILED' : 'voice parser OK'); process.exit(bad ? 1 : 0);
