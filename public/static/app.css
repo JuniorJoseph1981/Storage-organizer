@@ -39,7 +39,7 @@ input:focus, select:focus, textarea:focus, button:focus-visible, .btn:focus-visi
 .search { position: sticky; top: 0; background: var(--bg); padding: 10px 0; z-index: 5; }
 .search input { min-height: 60px; font-size: 1.2rem; border: 2px solid var(--brand); }
 
-.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 14px; margin: 10px 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--r); padding: 12px; margin: 8px 0; }
 a.card { display: block; text-decoration: none; color: inherit; }
 .area-card { display: flex; align-items: center; gap: 12px; min-height: 64px; }
 .area-card .grow { flex: 1; min-width: 0; }
@@ -61,14 +61,20 @@ a.card { display: block; text-decoration: none; color: inherit; }
 .qty-pill.zero { background: var(--danger); }
 
 /* Items on the area page */
-.item { display: flex; gap: 12px; align-items: center; }
-.item .info { flex: 1; min-width: 0; cursor: pointer; }
-.item .info .nm { font-weight: 700; overflow-wrap: anywhere; }
+.card.item { display: block; padding: 10px 12px; margin: 6px 0; font-weight: 400; }
+.item .top { display: flex; gap: 10px; align-items: flex-start; }
+.item .info { flex: 1; min-width: 0; cursor: pointer; overflow-wrap: break-word; }
+.item .info .nm { font-weight: 700; }
+.item .thumb { width: 44px; height: 44px; border-radius: 8px; }
+.item .foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; }
+.item.picking { cursor: pointer; }
+.item.picking:has(.chk:checked) { border-color: var(--brand); background: var(--chip); }
+.area-actions { display: flex; flex-wrap: wrap; margin-left: -10px; }
 .chip { display: inline-block; background: var(--chip); border-radius: 99px; padding: 1px 10px; font-size: .8rem; margin-right: 6px; }
 .stepper { display: flex; align-items: center; gap: 4px; flex: none; }
-.stepper button { width: 56px; min-height: 56px; padding: 0; font-size: 1.9rem; line-height: 1; font-weight: 600; }
+.stepper button { width: 44px; min-height: 44px; padding: 0; font-size: 1.5rem; line-height: 1; font-weight: 600; border-radius: 10px; }
 .stepper button.plus { background: var(--brand); color: #fff; border-color: var(--brand); }
-.stepper .q { min-width: 44px; text-align: center; font-size: 1.4rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.stepper .q { min-width: 34px; text-align: center; font-size: 1.15rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stepper .q.zero { color: var(--danger); }
 .cat-head { margin: 18px 2px 0; font-size: .9rem; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
 
@@ -165,11 +171,16 @@ body.voicing main { padding-bottom: 60vh; }
 header.bar > a.btn, header.bar > button { white-space: nowrap; }
 .shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 22px 0 6px; border-bottom: 2px solid var(--brand); }
 .shelf-head h2 { margin: 0; }
-button.link.move { padding: 6px 0 0; min-height: 0; }
-.actions { display: flex; flex-wrap: wrap; gap: 4px 14px; }
-.item > .chk { width: 26px; height: 26px; flex: none; }
+button.link.move { padding: 0; min-height: 40px; font-size: .9rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 0 14px; min-width: 0; }
+.item .chk { width: 24px; height: 24px; flex: none; margin: 0; }
 .search { display: flex; gap: 8px; }
 .search input { flex: 1; min-width: 0; }
 #find-voice.on { background: var(--danger); color: #fff; }
 details.card summary { cursor: pointer; font-weight: 700; }
 .res a.nm { display: block; color: inherit; text-decoration: none; }
+/* Narrow phones: the name in the header gives way so "Log out" stays on screen. */
+header.bar { gap: 6px; }
+header.bar button.who { display: block; flex: 0 1 auto; padding: 0 4px; }
+@media (max-width: 360px) { header.bar a.title { font-size: 0; } }
+.fab-bar button { white-space: nowrap; padding: 0 10px; }
