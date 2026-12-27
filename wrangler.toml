@@ -25,7 +25,7 @@ database_id = "00000000-0000-0000-0000-000000000000"
 binding = "PHOTOS"
 id = "PHOTOS_KV_ID"
 
-# Speech-to-text for voice commands (Workers AI: free daily allowance, no payment card).
+# Speech-to-text for voice commands and reading bottle labels (Workers AI: free daily allowance, no payment card).
 [ai]
 binding = "AI"
 

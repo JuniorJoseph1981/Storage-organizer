@@ -174,12 +174,14 @@ export function areaForm(area, onSaved, siteId) {
   const locIn = h('input', { type: 'text', value: area?.location || '', maxLength: 120, placeholder: 'e.g. Garage, top shelf', autocomplete: 'off' });
   const notesIn = h('textarea', { maxLength: 1000 }, area?.notes || '');
   notesIn.value = area?.notes || '';
+  const shelvesIn = h('input', { type: 'number', min: 0, max: 20, step: 1, inputMode: 'numeric', value: area?.shelves || 0 });
   const picker = photoPicker({ current: photoUrl(area?.photo) });
   const err = h('div', { class: 'err', role: 'alert' });
   const save = h('button', { class: 'primary', type: 'submit' }, 'Save');
   const form = h('form', {},
     h('label', {}, 'Name'), nameIn,
     h('label', {}, 'Where is it? ', h('small', {}, '(optional)')), locIn,
+    h('label', {}, 'Shelves inside ', h('small', {}, '(0 if it has none)')), shelvesIn,
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
     h('label', {}, 'Photo ', h('small', {}, '(optional)')), picker.el, err,
     h('div', { class: 'row mt' },
@@ -189,7 +191,7 @@ export function areaForm(area, onSaved, siteId) {
     err.textContent = '';
     save.disabled = true;
     try {
-      const body = { name: nameIn.value, location: locIn.value, notes: notesIn.value, site_id: area?.site_id || siteId };
+      const body = { name: nameIn.value, location: locIn.value, shelves: shelvesIn.value, notes: notesIn.value, site_id: area?.site_id || siteId };
       let id = area?.id;
       if (id) await api('/api/areas/' + id, { method: 'PUT', body });
       else id = (await api('/api/areas', { method: 'POST', body })).id;
@@ -210,3 +212,5 @@ export function timeAgo(sec) {
   if (d < 86400 * 14) return Math.floor(d / 86400) + ' days ago';
   return new Date(sec * 1000).toLocaleDateString();
 }
+
+export const shelfName = (n) => (n === 0 ? 'On top' : 'Shelf ' + n);

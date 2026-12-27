@@ -66,6 +66,21 @@ export async function joinSite(request, env, user) {
   return json({ id: site.id, name: site.name });
 }
 
+// Whether a site shows the wine & drinks fields: its own setting, else guessed from its name.
+export async function isDrinksSite(env, siteId, name) {
+  const row = await env.DB.prepare('SELECT drinks FROM site_settings WHERE site_id = ?').bind(siteId).first();
+  return row ? !!row.drinks : /\b(wine|wines|bar|cellar|drinks?|champagne)\b/i.test(name || '');
+}
+
+export async function setDrinks(request, env, user, id) {
+  await requireSite(env, user, id, { admin: true });
+  const { on } = await readJson(request);
+  if (typeof on !== 'boolean') throw new HttpError(400, 'Unknown action');
+  await env.DB.prepare('INSERT INTO site_settings (site_id, drinks) VALUES (?, ?) ON CONFLICT(site_id) DO UPDATE SET drinks = excluded.drinks')
+    .bind(id, on ? 1 : 0).run();
+  return json({ drinks: on });
+}
+
 export async function showSite(env, user, id) {
   const role = await requireSite(env, user, id);
   const site = await env.DB.prepare('SELECT id, name, join_code, kiosk_key FROM sites WHERE id = ?').bind(id).first();
@@ -76,6 +91,7 @@ export async function showSite(env, user, id) {
   const out = {
     invites: [],
     id, name: site.name, role,
+    drinks: await isDrinksSite(env, id, site.name),
     members: results.map((m) => ({ id: m.id, name: m.name, role: m.role, you: m.id === user.id, email: role === 'admin' ? m.email : undefined })),
   };
   if (role === 'admin') {
@@ -184,6 +200,7 @@ export async function deleteSite(request, env, user, id) {
     env.DB.prepare('DELETE FROM activity WHERE site_id = ?').bind(id),
     env.DB.prepare('DELETE FROM memberships WHERE site_id = ?').bind(id),
     env.DB.prepare('DELETE FROM invites WHERE site_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM site_settings WHERE site_id = ?').bind(id),
     env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id),
   ]);
   const keys = results.map((r) => r.photo);

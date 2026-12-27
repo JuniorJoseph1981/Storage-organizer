@@ -4,6 +4,7 @@ import { currentUser, kioskUser, register, login, logout } from './auth.js';
 import * as api from './api.js';
 import * as sites from './sites.js';
 import { transcribe } from './voice.js';
+import { identify } from './wine.js';
 
 const PAGES = { '/': '/home.html', '/print': '/print.html', '/site': '/site.html' };
 
@@ -91,6 +92,7 @@ async function route(request, env, ctx) {
   if (method === 'GET' && pathname === '/api/me') return json({ user: { name: user.name, email: user.email, canCreateSites: !!user.can_create_sites } });
 
   if (method === 'POST' && pathname === '/api/transcribe') return transcribe(request, env, user);
+  if (method === 'POST' && pathname === '/api/identify') return identify(request, env, user);
 
   if (method === 'GET' && pathname === '/api/sites') return sites.listSites(env, user);
   if (method === 'POST' && pathname === '/api/sites') return sites.createSite(request, env, user);
@@ -103,6 +105,7 @@ async function route(request, env, ctx) {
   if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/(join-code|kiosk)$/)) && method === 'POST') {
     return m[2] === 'kiosk' ? sites.kioskAction(request, env, user, m[1]) : sites.joinCodeAction(request, env, user, m[1]);
   }
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/drinks$/)) && method === 'PUT') return sites.setDrinks(request, env, user, m[1]);
   if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/invites$/)) && method === 'POST') {
     return sites.inviteMember(request, env, user, m[1]);
   }
@@ -140,6 +143,9 @@ async function route(request, env, ctx) {
   }
   if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/quantity$/)) && method === 'POST') {
     return api.changeQuantity(request, env, user, Number(m[1]));
+  }
+  if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/move$/)) && method === 'POST') {
+    return api.moveItem(request, env, user, Number(m[1]));
   }
   if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/photo$/))) {
     if (method === 'PUT') return api.putPhoto(request, env, user, 'items', Number(m[1]));

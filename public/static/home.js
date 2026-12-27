@@ -1,4 +1,4 @@
-import { h, $, api, header, areaForm, photoUrl, timeAgo, toast, kiosk, link, itemChips, sheet, pickSite, rememberSite } from './common.js';
+import { h, $, api, header, areaForm, photoUrl, timeAgo, toast, kiosk, link, itemChips, sheet, pickSite, rememberSite, shelfName } from './common.js';
 
 header();
 if (kiosk) {
@@ -61,7 +61,7 @@ function resultBlocks(rows, showSite) {
       h('div', { class: 'nm' }, it.name), it.detail ? h('div', { class: 'muted small' }, it.detail) : null,
       h('div', { class: 'chips' }, ...itemChips(it)),
       h('ul', {}, ...it.where.map((w) => h('li', {},
-        h('a', { href: link('/a/' + w.area_id) }, '📍 ', w.area_name,
+        h('a', { href: link('/a/' + w.area_id) }, '📍 ', w.area_name, w.shelf == null ? null : ' · ' + shelfName(w.shelf),
           w.area_location ? h('span', { class: 'muted small' }, ' · ' + w.area_location) : null,
           showSite ? h('span', { class: 'sitepill' }, w.site_name) : null),
         h('span', { class: 'qty-pill' + (w.quantity === 0 ? ' zero' : '') }, '×' + w.quantity))))))));

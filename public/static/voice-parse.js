@@ -43,6 +43,15 @@ export function parseCommand(raw) {
   if (UNDO.test(text)) return { intent: 'undo', text };
   if (STOP.test(text)) return { intent: 'stop', text };
 
+  // "... on shelf 2", "... from shelf two", "... on top"
+  let shelf = null;
+  text = text.replace(/\b(?:(?:on|to|onto|in|into|from|off)\s+(?:the\s+)?)?shelf\s+(\d+|one|two|to|too|three|four|for|five|six|seven|eight|nine|ten)\b/, (all, n) => {
+    shelf = /^\d+$/.test(n) ? Number(n) : { to: 2, too: 2, for: 4 }[n] ?? NUM[n];
+    return '';
+  }).replace(/\b(?:on|to|onto|from|off)\s+(?:the\s+)?top(?:\s+of\s+(?:the\s+)?(?:cabinet|cupboard))?$/, () => { shelf = 0; return ''; })
+    .replace(/\s+/g, ' ').trim();
+  const out = (r) => (shelf === null ? r : { ...r, shelf });
+
   // trailing filler: "... into the box", "... please"
   text = text
     .replace(/\b(in|into|to|from|out of|inside|on)\s+(the|this|that|my)?\s*(box|area|container|shelf|cupboard|drawer|tub|bin|crate|tote|fridge)\b.*$/, '')
@@ -54,26 +63,26 @@ export function parseCommand(raw) {
   let m = text.match(/^(.+?)\s+(more|less|fewer)(?:\s+(.*))?$/);
   if (m) {
     const n = takeNumber(m[1].split(' '));
-    if (n && n[1] === m[1].split(' ').length) return { intent: m[2] === 'more' ? 'add' : 'remove', qty: n[0], phrase: (m[3] || '').replace(/^of\s+/, '').trim(), text };
+    if (n && n[1] === m[1].split(' ').length) return out({ intent: m[2] === 'more' ? 'add' : 'remove', qty: n[0], phrase: (m[3] || '').replace(/^of\s+/, '').trim(), text });
   }
-  if (w[0] === 'another') return { intent: 'add', qty: 1, phrase: w.slice(1).join(' ').trim(), text };
+  if (w[0] === 'another') return out({ intent: 'add', qty: 1, phrase: w.slice(1).join(' ').trim(), text });
 
   let intent = null;
   let k = lead(w, SET);
   if (k) intent = 'set';
   if (!intent && (k = lead(w, ADD))) intent = 'add';
   if (!intent && (k = lead(w, REMOVE))) intent = 'remove';
-  if (!intent) return { intent: 'unknown', text };
+  if (!intent) return out({ intent: 'unknown', text });
   w = w.slice(k);
   if (w[0] === 'in' || w[0] === 'into' || w[0] === 'out' || w[0] === 'up') w = w.slice(1);
 
   if (intent === 'set') {
     // "set batteries to 5"
     const idx = w.lastIndexOf('to');
-    if (idx < 1) return { intent: 'unknown', text };
+    if (idx < 1) return out({ intent: 'unknown', text });
     const n = takeNumber(w.slice(idx + 1));
-    if (!n) return { intent: 'unknown', text };
-    return { intent, qty: n[0], phrase: w.slice(0, idx).join(' ').replace(/^the\s+/, ''), text };
+    if (!n) return out({ intent: 'unknown', text });
+    return out({ intent, qty: n[0], phrase: w.slice(0, idx).join(' ').replace(/^the\s+/, ''), text });
   }
 
   let qty = 1;
@@ -82,45 +91,43 @@ export function parseCommand(raw) {
   w = w.filter((x, i) => !(i === 0 && (x === 'of' || x === 'the' || x === 'some' || x === 'x')));
   if (w[0] === 'of') w = w.slice(1);
   if (w[0] === 'the') w = w.slice(1);
-  return { intent, qty, phrase: w.join(' ').replace(/^(bottles?|cans?) of /, '').trim(), text };
+  return out({ intent, qty, phrase: w.join(' ').replace(/^(bottles?|cans?) of /, '').trim(), text });
 }
 
 // ---- matching a spoken name to an item in the box ----
 const strip = (s) => s.replace(/[^a-z0-9]/g, '');
 function norm(s) {
-  return String(s || '').toLowerCase().replace(/&/g, ' and ').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map((t) => {
+  return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/colour/g, 'color').replace(/&/g, ' and ').replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(Boolean).map((t) => {
     if (t.length > 3 && t.endsWith('ies')) return t.slice(0, -3) + 'y';
+    if (t.length > 4 && /(ch|sh|x|ss)es$/.test(t)) return t.slice(0, -2);
     if (t.length > 3 && t.endsWith('s') && !t.endsWith('ss')) return t.slice(0, -1);
     return t;
   });
 }
 
-export function scoreItem(phrase, item) {
+const compact = (words) => strip(words.join(''));
+const sorted = (words) => words.slice().sort().join(' ');
+
+// Is this the item's own name? Plurals, spacing, hyphens, accents and word order don't matter;
+// every extra or missing word does ("Zigbee bulbs" is not "Bulbs").
+export function sameName(phrase, item) {
   const p = norm(phrase);
-  if (!p.length) return 0;
-  const name = norm(item.name);
-  const pS = strip(p.join(''));
-  const nS = strip(name.join(''));
-  if (!pS || !nS) return 0;
-  if (pS === nS) return 100;
-  if (nS.includes(pS) || pS.includes(nS)) return 80 - Math.min(20, Math.abs(nS.length - pS.length));
-  const all = new Set([...name, ...norm(item.detail), ...norm(item.category), ...norm(item.tags)]);
-  const nameSet = new Set(name);
-  const hit = p.filter((t) => all.has(t) || [...all].some((a) => strip(a) === strip(t)));
-  const coverage = hit.length / p.length;
-  if (coverage < 0.66) return 0;
-  const nameHit = p.filter((t) => nameSet.has(t)).length / p.length;
-  return 45 * coverage + 15 * nameHit;
+  const n = norm(item.name);
+  if (!p.length || !n.length) return false;
+  return compact(p) === compact(n) || sorted(p) === sorted(n);
 }
 
-export function matchItem(phrase, items, threshold = 40) {
-  let best = null;
-  let bestScore = 0;
-  for (const it of items) {
-    const s = scoreItem(phrase, it);
-    if (s > bestScore || (s === bestScore && best && it.name.length < best.name.length)) { best = it; bestScore = s; }
-  }
-  return bestScore >= threshold ? best : null;
+// Items that have every spoken word somewhere (name, detail, category, tags).
+export function findItems(phrase, items) {
+  const p = norm(phrase);
+  if (!p.length) return [];
+  const exact = items.filter((it) => sameName(phrase, it));
+  if (exact.length) return exact;
+  return items.filter((it) => {
+    const words = [it.name, it.detail, it.category, it.tags].flatMap(norm);
+    const whole = compact(norm(it.name));
+    return whole.includes(compact(p)) || p.every((t) => words.includes(t) || (t.length > 2 && whole.includes(t)));
+  });
 }
 
 export const titleCase = (s) => s.replace(/\b[a-z]/g, (c) => c.toUpperCase());

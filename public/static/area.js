@@ -1,5 +1,5 @@
 import { openVoice } from './voice.js';
-import { h, $, api, header, areaForm, photoPicker, savePhoto, sheet, photoUrl, toast, kiosk, link, itemChips, rememberSite } from './common.js';
+import { h, $, api, header, areaForm, photoPicker, savePhoto, sheet, photoUrl, toast, kiosk, link, itemChips, rememberSite, shelfName } from './common.js';
 
 const FLAVOURS = ['fruity', 'citrus', 'berry', 'tropical', 'crisp', 'dry', 'sweet', 'light', 'full-bodied', 'oaky', 'spicy', 'floral', 'earthy', 'buttery', 'mineral', 'smoky'];
 if (kiosk) document.body.classList.add('kiosk');
@@ -36,12 +36,27 @@ function render() {
   ].filter(Boolean));
 
   const list = [];
-  if (!items.length) list.push(h('p', { class: 'muted' }, 'Nothing stored here yet. Tap “Add item”.'));
-  let lastCat = null;
-  for (const it of items) {
-    const cat = it.category || 'Other';
-    if (cat.toLowerCase() !== lastCat) { list.push(h('div', { class: 'cat-head' }, cat)); lastCat = cat.toLowerCase(); }
-    list.push(itemCard(it));
+  if (!items.length && !area.shelves) list.push(h('p', { class: 'muted' }, 'Nothing stored here yet. Tap “Add item”.'));
+  const byCategory = (rows) => {
+    let lastCat = null;
+    for (const it of rows) {
+      const cat = it.category || 'Other';
+      if (cat.toLowerCase() !== lastCat) { list.push(h('div', { class: 'cat-head' }, cat)); lastCat = cat.toLowerCase(); }
+      list.push(itemCard(it));
+    }
+  };
+  if (!area.shelves) byCategory(items);
+  else {
+    const places = [0, ...Array.from({ length: area.shelves }, (_, i) => i + 1), null];
+    for (const place of places) {
+      const rows = items.filter((it) => (it.shelf ?? null) === place);
+      if (place === null && !rows.length) continue;
+      list.push(h('div', { class: 'shelf-head' },
+        h('h2', {}, place === null ? 'Not on a shelf yet' : shelfName(place)),
+        kiosk || place === null ? null : h('button', { type: 'button', class: 'link', onclick: () => itemForm(null, place) }, '＋ Add here')));
+      if (rows.length) rows.forEach((it) => list.push(itemCard(it)));
+      else list.push(h('p', { class: 'muted small' }, 'Empty'));
+    }
   }
   $('#items').replaceChildren(...list);
 
@@ -68,20 +83,56 @@ function itemCard(it) {
       h('div', { class: 'nm' }, it.name),
       it.detail ? h('div', {}, it.detail) : null,
       (it.vintage || it.tags || it.drink_by) ? h('div', { class: 'chips' }, ...itemChips(it)) : null,
-      it.notes ? h('div', { class: 'muted small' }, it.notes) : null),
+      it.notes ? h('div', { class: 'muted small' }, it.notes) : null,
+      kiosk ? null : h('button', { type: 'button', class: 'link move', onclick: (e) => { e.stopPropagation(); moveForm(it); } }, '⇄ Move')),
     h('div', { class: 'stepper' },
       h('button', { type: 'button', 'aria-label': 'Remove one ' + it.name, onclick: bump(-1) }, '−'), q,
       h('button', { type: 'button', class: 'plus', 'aria-label': 'Add one ' + it.name, onclick: bump(1) }, '+')));
 }
 
-async function itemForm(it) {
+// A dropdown of the places inside an area.
+function shelfSelect(shelves, chosen) {
+  const places = [null, 0, ...Array.from({ length: shelves }, (_, i) => i + 1)];
+  return h('select', {}, ...places.map((p) => h('option', { value: p === null ? '' : p, selected: p === chosen }, p === null ? 'Not on a shelf' : shelfName(p))));
+}
+
+async function moveForm(it) {
+  let areas;
+  try { ({ areas } = await api('/api/areas?site=' + area.site_id)); } catch (e) { return toast(e.message); }
+  const areaSel = h('select', {}, ...areas.map((a) => h('option', { value: a.id, selected: a.id === area.id }, a.name)));
+  const shelfBox = h('div', {});
+  let shelfSel = null;
+  const showShelves = () => {
+    const a = areas.find((x) => x.id === areaSel.value);
+    shelfSel = a?.shelves ? shelfSelect(a.shelves, a.id === area.id ? it.shelf ?? null : null) : null;
+    shelfBox.replaceChildren(...(shelfSel ? [h('label', {}, 'Shelf'), shelfSel] : []));
+  };
+  areaSel.onchange = showShelves;
+  showShelves();
+  const err = h('div', { class: 'err', role: 'alert' });
+  const form = h('form', {},
+    h('label', {}, 'To which area?'), areaSel, shelfBox, err,
+    h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'primary', type: 'submit' }, 'Move')));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      const r = await api(`/api/items/${it.id}/move`, { method: 'POST', body: { area_id: areaSel.value, shelf: shelfSel ? shelfSel.value : '' } });
+      dlg.close();
+      toast(`Moved to ${r.place}`);
+      load();
+    } catch (ex) { err.textContent = ex.message; }
+  });
+  const dlg = sheet('Move ' + it.name, form);
+}
+
+async function itemForm(it, shelf = null) {
   const editing = !!it;
-  const [{ categories }, { areas }, { tags: known }] = await Promise.all([
-    api('/api/categories?site=' + area.site_id), editing ? api('/api/areas?site=' + area.site_id) : { areas: [] }, api('/api/tags?site=' + area.site_id),
-  ]).catch(() => [{ categories: [] }, { areas: [] }, { tags: [] }]);
+  const [{ categories }, { tags: known }] = await Promise.all([
+    api('/api/categories?site=' + area.site_id), api('/api/tags?site=' + area.site_id),
+  ]).catch(() => [{ categories: [] }, { tags: [] }]);
   const nameIn = h('input', { type: 'text', value: it?.name || '', maxLength: 100, required: true, autocomplete: 'off' });
-  const catIn = h('input', { type: 'text', value: it?.category || '', maxLength: 60, list: 'cat-list', placeholder: 'e.g. Light bulbs, Red wine', autocomplete: 'off' });
-  const detailIn = h('input', { type: 'text', value: it?.detail || '', maxLength: 200, placeholder: 'e.g. GU10 warm white, Merlot', autocomplete: 'off' });
+  const catIn = h('input', { type: 'text', value: it?.category || '', maxLength: 60, list: 'cat-list', placeholder: area.drinks ? 'e.g. Red wine, Champagne' : 'e.g. Light bulbs', autocomplete: 'off' });
+  const detailIn = h('input', { type: 'text', value: it?.detail || '', maxLength: 200, placeholder: area.drinks ? 'e.g. Merlot, Bordeaux' : 'e.g. E27, Wi-Fi, colour changing', autocomplete: 'off' });
   const vintageIn = h('input', { type: 'text', value: it?.vintage || '', maxLength: 10, placeholder: 'e.g. 2019 or NV', autocomplete: 'off' });
   const drinkIn = h('input', { type: 'number', value: it?.drink_by ?? '', min: 1900, max: 2200, step: 1, inputMode: 'numeric', placeholder: 'year' });
   const tagsIn = h('input', { type: 'text', value: it?.tags ? it.tags.split(',').join(', ') : '', maxLength: 400, placeholder: 'e.g. cherry, oak, dry', autocomplete: 'off' });
@@ -101,22 +152,53 @@ async function itemForm(it) {
   const qtyIn = h('input', { type: 'number', value: it ? it.quantity : 1, min: 0, max: 99999, step: 1, inputMode: 'numeric', required: true });
   const notesIn = h('textarea', { maxLength: 1000 });
   notesIn.value = it?.notes || '';
-  const areaSel = editing ? h('select', {}, ...areas.map((a) => h('option', { value: a.id, selected: a.id === area.id }, a.name))) : null;
-  const picker = photoPicker({ current: photoUrl(it?.photo) });
+  const shelfSel = area.shelves ? shelfSelect(area.shelves, editing ? it.shelf ?? null : shelf) : null;
+  // Offered once a photo is chosen: read the label and fill in whatever is still empty.
+  const fillNote = h('div', { class: 'small muted', 'aria-live': 'polite' });
+  const fillBtn = h('button', { type: 'button', class: 'mt', hidden: true, onclick: fillFromPhoto }, '✨ Fill in details from photo');
+  const picker = photoPicker({ current: photoUrl(it?.photo), onChange: () => { fillBtn.hidden = false; fillNote.textContent = ''; } });
+  async function fillFromPhoto() {
+    const blob = picker.state.blob;
+    if (!blob) return;
+    fillBtn.disabled = true;
+    fillNote.textContent = 'Reading the label…';
+    try {
+      const image = await new Promise((ok, fail) => {
+        const r = new FileReader();
+        r.onload = () => ok(String(r.result).split(',')[1]);
+        r.onerror = () => fail(new Error('Could not read that photo'));
+        r.readAsDataURL(blob);
+      });
+      const { suggestion: s } = await api('/api/identify', { method: 'POST', body: { image, area_id: areaId } });
+      for (const [input, value] of [[nameIn, s.name], [catIn, s.category], [detailIn, s.detail], [vintageIn, s.vintage], [tagsIn, s.flavours.join(', ')], [notesIn, s.notes]]) {
+        if (!input.value.trim() && value) input.value = value;
+      }
+      sync();
+      fillNote.textContent = 'Filled in by AI: please check it before saving.';
+    } catch (e) { fillNote.textContent = e.message; }
+    fillBtn.disabled = false;
+  }
+  const photoField = [h('label', {}, 'Photo ', h('small', {}, '(optional; a clear shot of the front label can fill in the details)')), picker.el, fillBtn, fillNote];
   const err = h('div', { class: 'err', role: 'alert' });
   const save = h('button', { class: 'primary', type: 'submit' }, 'Save');
+  // Wine-only fields: shown on drinks sites, or where an item already has something in them.
+  const drinks = area.drinks || !!(it && (it.tags || it.vintage || it.drink_by));
+  const wine = (...els) => (drinks ? els : []);
   const form = h('form', {},
+    ...(editing || !drinks ? [] : photoField),
     h('label', {}, 'Name'), nameIn,
     h('label', {}, 'Category ', h('small', {}, '(groups search results)')), catIn,
     h('datalist', { id: 'cat-list' }, ...categories.map((c) => h('option', { value: c }))),
     h('label', {}, 'Detail ', h('small', {}, '(size, colour, type…)')), detailIn,
-    h('label', {}, 'Vintage ', h('small', {}, '(optional)')), vintageIn,
-    h('label', {}, 'Flavours ', h('small', {}, '(tap to add, searchable)')), tagsIn, h('div', { class: 'suggest' }, ...chipBtns),
-    h('label', {}, 'Drink / use by year ', h('small', {}, '(optional)')), drinkIn,
+    ...wine(
+      h('label', {}, 'Vintage ', h('small', {}, '(optional)')), vintageIn,
+      h('label', {}, 'Flavours ', h('small', {}, '(tap to add, searchable)')), tagsIn, h('div', { class: 'suggest' }, ...chipBtns),
+      h('label', {}, 'Drink / use by year ', h('small', {}, '(optional)')), drinkIn),
     h('label', {}, 'Quantity'), qtyIn,
-    areaSel ? [h('label', {}, 'Area'), areaSel] : null,
+    shelfSel ? [h('label', {}, 'Shelf'), shelfSel] : null,
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
-    h('label', {}, 'Photo ', h('small', {}, '(optional)')), picker.el, err,
+    ...(editing && drinks ? photoField : []),
+    ...(drinks ? [] : [h('label', {}, 'Photo ', h('small', {}, '(optional)')), picker.el]), err,
     h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), save),
     editing ? h('div', { class: 'row mt' }, h('button', { type: 'button', class: 'danger', onclick: async () => {
       if (!confirm(`Delete “${it.name}”?`)) return;
@@ -129,8 +211,8 @@ async function itemForm(it) {
     try {
       const body = { name: nameIn.value, category: catIn.value, detail: detailIn.value, quantity: qtyIn.value, notes: notesIn.value, tags: tagsIn.value, vintage: vintageIn.value, drink_by: drinkIn.value };
       let id = it?.id;
+      if (shelfSel) body.shelf = shelfSel.value;
       if (editing) {
-        if (areaSel.value !== area.id) body.area_id = areaSel.value;
         await api('/api/items/' + id, { method: 'PUT', body });
       } else id = (await api(`/api/areas/${areaId}/items`, { method: 'POST', body })).id;
       await savePhoto(`/api/items/${id}/photo`, picker);
@@ -139,7 +221,6 @@ async function itemForm(it) {
     } catch (ex) { err.textContent = ex.message; save.disabled = false; }
   });
   const dlg = sheet(editing ? 'Edit item' : 'Add item', form);
-  if (!editing) nameIn.focus();
 }
 
 async function removeArea() {
@@ -148,6 +229,6 @@ async function removeArea() {
 }
 
 $('#add-item').onclick = () => itemForm(null);
-$('#voice-btn').onclick = () => openVoice({ areaId, getItems: () => items, reload: load, canCreate: true });
+$('#voice-btn').onclick = () => openVoice({ areaId, getItems: () => items, getShelves: () => area.shelves, reload: load, canCreate: true });
 if (new URLSearchParams(location.search).get('voice') === '1' && !kiosk) setTimeout(() => $('#voice-btn').click(), 600);
 load();
