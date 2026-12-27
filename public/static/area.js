@@ -57,8 +57,9 @@ function render() {
     h('h1', {}, area.name),
     h('div', { class: 'muted' }, area.location ? '📍 ' + area.location : 'No location set'),
     area.notes ? h('p', {}, area.notes) : null,
-    kiosk ? null : h('button', { type: 'button', class: 'link', onclick: () => areaForm(area, load) }, '✏️ Edit area'),
-    kiosk || items.length < 2 ? null : h('button', { type: 'button', class: 'link', onclick: () => { selected = selected ? null : new Set(); render(); } }, '☑ Move several'),
+    kiosk ? null : h('div', { class: 'area-actions' },
+      h('button', { type: 'button', class: 'link', onclick: () => areaForm(area, load) }, '✏️ Edit area'),
+      items.length < 2 ? null : h('button', { type: 'button', class: 'link', onclick: () => { selected = selected ? null : new Set(); render(); } }, '☑ Move several')),
   ].filter(Boolean));
 
   const list = [];
@@ -155,22 +156,28 @@ function itemCard(it) {
   };
   const pick = selected ? h('input', { type: 'checkbox', class: 'chk', checked: selected.has(it.id), 'aria-label': 'Select ' + it.name,
     onchange: (e) => { if (e.target.checked) selected.add(it.id); else selected.delete(it.id); selectionBar(); } }) : null;
-  return h('div', { class: 'card item' },
-    pick,
-    it.photo ? h('img', { class: 'thumb', src: photoUrl(it.photo), alt: '', loading: 'lazy' }) : null,
-    h('div', { class: 'info', onclick: kiosk ? null : () => itemForm(it) },
-      h('div', { class: 'nm' }, it.name),
-      it.detail ? h('div', {}, it.detail) : null,
-      (it.vintage || it.tags || it.drink_by) ? h('div', { class: 'chips' }, ...itemChips(it)) : null,
-      it.notes ? h('div', { class: 'muted small' }, it.notes) : null,
-      statusChips(it),
-      kiosk ? null : h('div', { class: 'actions' },
-        action('⇄ Move', () => moveForm([it])),
-        it.borrower ? action('↩ Returned', () => returned(it)) : action('🤝 Lend', () => lendForm(it)),
-        area.drinks && it.quantity > 0 ? action('🍷 Opened one', () => openForm(it)) : null)),
-    h('div', { class: 'stepper' },
-      h('button', { type: 'button', 'aria-label': 'Remove one ' + it.name, onclick: bump(-1) }, '−'), q,
-      h('button', { type: 'button', class: 'plus', 'aria-label': 'Add one ' + it.name, onclick: bump(1) }, '+')));
+  const buttons = kiosk ? [] : [
+    action('⇄ Move', () => moveForm([it])),
+    it.borrower ? action('↩ Returned', () => returned(it)) : action('🤝 Lend', () => lendForm(it)),
+    area.drinks && it.quantity > 0 ? action('🍷 Opened one', () => openForm(it)) : null,
+  ];
+  // Name across the full width; buttons and quantity underneath. While selecting, the whole card ticks the box.
+  return h(pick ? 'label' : 'div', { class: 'card item' + (pick ? ' picking' : '') },
+    h('div', { class: 'top' },
+      pick,
+      it.photo ? h('img', { class: 'thumb', src: photoUrl(it.photo), alt: '', loading: 'lazy' }) : null,
+      h('div', { class: 'info', onclick: kiosk || pick ? null : () => itemForm(it) },
+        h('div', { class: 'nm' }, it.name),
+        it.detail ? h('div', { class: 'small' }, it.detail) : null,
+        (it.vintage || it.tags || it.drink_by) ? h('div', { class: 'chips' }, ...itemChips(it)) : null,
+        it.notes ? h('div', { class: 'muted small' }, it.notes) : null,
+        statusChips(it)),
+      pick ? h('span', { class: 'badge' }, '×' + it.quantity) : null),
+    pick ? null : h('div', { class: 'foot' },
+      h('div', { class: 'actions' }, ...buttons.filter(Boolean)),
+      h('div', { class: 'stepper' },
+        h('button', { type: 'button', 'aria-label': 'Remove one ' + it.name, onclick: bump(-1) }, '−'), q,
+        h('button', { type: 'button', class: 'plus', 'aria-label': 'Add one ' + it.name, onclick: bump(1) }, '+'))));
 }
 
 // A dropdown of the places inside an area.
