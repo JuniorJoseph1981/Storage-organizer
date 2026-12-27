@@ -33,6 +33,7 @@ function render() {
     h('div', { class: 'muted' }, area.location ? '📍 ' + area.location : 'No location set'),
     area.notes ? h('p', {}, area.notes) : null,
     kiosk ? null : h('button', { type: 'button', class: 'link', onclick: () => areaForm(area, load) }, '✏️ Edit area'),
+    kiosk || items.length < 2 ? null : h('button', { type: 'button', class: 'link', onclick: () => { selected = selected ? null : new Set(); render(); } }, '☑ Move several'),
   ].filter(Boolean));
 
   const list = [];
@@ -60,7 +61,57 @@ function render() {
   }
   $('#items').replaceChildren(...list);
 
+  if (selected) return selectionBar();
+  $('.fab-bar').hidden = kiosk;
   $('#bottom').replaceChildren(items.length || kiosk ? '' : h('button', { class: 'danger', type: 'button', onclick: removeArea }, 'Delete this area'));
+}
+
+let selected = null; // Set of item ids while picking several to move
+
+const action = (label, onclick) => h('button', { type: 'button', class: 'link move', onclick: (e) => { e.stopPropagation(); onclick(); } }, label);
+
+function statusChips(it) {
+  const out = [];
+  if (it.borrower) out.push(h('span', { class: 'chip warn' }, 'Borrowed by ' + it.borrower));
+  if (it.min_qty && it.quantity < it.min_qty) out.push(h('span', { class: 'chip soon' }, `Low: keep ${it.min_qty}`));
+  if (it.rating) out.push(h('span', { class: 'chip' }, '★ ' + it.rating));
+  return out.length ? h('div', { class: 'chips' }, ...out) : null;
+}
+
+function selectionBar() {
+  $('#bottom').replaceChildren(h('div', { class: 'row' },
+    h('button', { type: 'button', onclick: () => { selected = null; render(); } }, 'Cancel'),
+    h('button', { type: 'button', class: 'primary', disabled: !selected.size, onclick: () => moveForm(items.filter((i) => selected.has(i.id))) }, `Move ${selected.size} selected`)));
+  $('.fab-bar').hidden = true;
+}
+
+// A small form in a bottom sheet: fields, one button, errors shown in place.
+function smallForm(title, fields, button, submit) {
+  const err = h('div', { class: 'err', role: 'alert' });
+  const form = h('form', {}, ...fields, err,
+    h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'primary', type: 'submit' }, button)));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await submit(); dlg.close(); load(); } catch (ex) { err.textContent = ex.message; }
+  });
+  const dlg = sheet(title, form);
+}
+
+function lendForm(it) {
+  const who = h('input', { type: 'text', required: true, maxLength: 60, autocomplete: 'off', placeholder: 'e.g. Sam next door' });
+  smallForm('Lend ' + it.name, [h('label', {}, 'Who has it?'), who], 'Lend',
+    () => api(`/api/items/${it.id}/loan`, { method: 'PUT', body: { borrower: who.value } }));
+}
+
+async function returned(it) {
+  try { await api(`/api/items/${it.id}/loan`, { method: 'DELETE' }); toast(it.name + ' is back'); load(); } catch (e) { toast(e.message); }
+}
+
+function openForm(it) {
+  const stars = h('select', {}, h('option', { value: '' }, 'Rate it later'), ...[5, 4, 3, 2, 1].map((n) => h('option', { value: n }, '★'.repeat(n))));
+  const note = h('input', { type: 'text', maxLength: 300, autocomplete: 'off', placeholder: 'e.g. great with lamb, buy again' });
+  smallForm('Opened: ' + it.name, [h('label', {}, 'Rating'), stars, h('label', {}, 'Note ', h('small', {}, '(optional)')), note], 'Take one out',
+    () => api(`/api/items/${it.id}/open`, { method: 'POST', body: { rating: stars.value, note: note.value } }));
 }
 
 function itemCard(it) {
@@ -77,14 +128,21 @@ function itemCard(it) {
     } catch (e) { toast(e.message); load(); }
     finally { pending.set(it.id, pending.get(it.id) - 1); }
   };
+  const pick = selected ? h('input', { type: 'checkbox', class: 'chk', checked: selected.has(it.id), 'aria-label': 'Select ' + it.name,
+    onchange: (e) => { if (e.target.checked) selected.add(it.id); else selected.delete(it.id); selectionBar(); } }) : null;
   return h('div', { class: 'card item' },
+    pick,
     it.photo ? h('img', { class: 'thumb', src: photoUrl(it.photo), alt: '', loading: 'lazy' }) : null,
     h('div', { class: 'info', onclick: kiosk ? null : () => itemForm(it) },
       h('div', { class: 'nm' }, it.name),
       it.detail ? h('div', {}, it.detail) : null,
       (it.vintage || it.tags || it.drink_by) ? h('div', { class: 'chips' }, ...itemChips(it)) : null,
       it.notes ? h('div', { class: 'muted small' }, it.notes) : null,
-      kiosk ? null : h('button', { type: 'button', class: 'link move', onclick: (e) => { e.stopPropagation(); moveForm(it); } }, '⇄ Move')),
+      statusChips(it),
+      kiosk ? null : h('div', { class: 'actions' },
+        action('⇄ Move', () => moveForm([it])),
+        it.borrower ? action('↩ Returned', () => returned(it)) : action('🤝 Lend', () => lendForm(it)),
+        area.drinks && it.quantity > 0 ? action('🍷 Opened one', () => openForm(it)) : null)),
     h('div', { class: 'stepper' },
       h('button', { type: 'button', 'aria-label': 'Remove one ' + it.name, onclick: bump(-1) }, '−'), q,
       h('button', { type: 'button', class: 'plus', 'aria-label': 'Add one ' + it.name, onclick: bump(1) }, '+')));
@@ -96,7 +154,8 @@ function shelfSelect(shelves, chosen) {
   return h('select', {}, ...places.map((p) => h('option', { value: p === null ? '' : p, selected: p === chosen }, p === null ? 'Not on a shelf' : shelfName(p))));
 }
 
-async function moveForm(it) {
+async function moveForm(list) {
+  const one = list.length === 1 ? list[0] : null;
   let areas;
   try { ({ areas } = await api('/api/areas?site=' + area.site_id)); } catch (e) { return toast(e.message); }
   const areaSel = h('select', {}, ...areas.map((a) => h('option', { value: a.id, selected: a.id === area.id }, a.name)));
@@ -104,25 +163,24 @@ async function moveForm(it) {
   let shelfSel = null;
   const showShelves = () => {
     const a = areas.find((x) => x.id === areaSel.value);
-    shelfSel = a?.shelves ? shelfSelect(a.shelves, a.id === area.id ? it.shelf ?? null : null) : null;
+    shelfSel = a?.shelves ? shelfSelect(a.shelves, one && a.id === area.id ? one.shelf ?? null : null) : null;
     shelfBox.replaceChildren(...(shelfSel ? [h('label', {}, 'Shelf'), shelfSel] : []));
   };
   areaSel.onchange = showShelves;
   showShelves();
-  const err = h('div', { class: 'err', role: 'alert' });
-  const form = h('form', {},
-    h('label', {}, 'To which area?'), areaSel, shelfBox, err,
-    h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'primary', type: 'submit' }, 'Move')));
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try {
-      const r = await api(`/api/items/${it.id}/move`, { method: 'POST', body: { area_id: areaSel.value, shelf: shelfSel ? shelfSel.value : '' } });
-      dlg.close();
-      toast(`Moved to ${r.place}`);
-      load();
-    } catch (ex) { err.textContent = ex.message; }
-  });
-  const dlg = sheet('Move ' + it.name, form);
+  const count = one && one.quantity > 1 ? h('input', { type: 'number', min: 1, max: one.quantity, step: 1, value: one.quantity, inputMode: 'numeric', required: true }) : null;
+  smallForm(one ? 'Move ' + one.name : `Move ${list.length} items`,
+    [h('label', {}, 'To which area?'), areaSel, shelfBox, ...(count ? [h('label', {}, `How many? (of ${one.quantity})`), count] : [])], 'Move',
+    async () => {
+      let place = '';
+      for (const it of list) {
+        const body = { area_id: areaSel.value, shelf: shelfSel ? shelfSel.value : '' };
+        if (count) body.quantity = count.value;
+        ({ place } = await api(`/api/items/${it.id}/move`, { method: 'POST', body }));
+      }
+      selected = null;
+      toast(`Moved to ${place}`);
+    });
 }
 
 async function itemForm(it, shelf = null) {
@@ -150,6 +208,7 @@ async function itemForm(it, shelf = null) {
   tagsIn.addEventListener('input', sync);
   sync();
   const qtyIn = h('input', { type: 'number', value: it ? it.quantity : 1, min: 0, max: 99999, step: 1, inputMode: 'numeric', required: true });
+  const minIn = h('input', { type: 'number', value: it?.min_qty || '', min: 0, max: 99999, step: 1, inputMode: 'numeric', placeholder: 'no reminder' });
   const notesIn = h('textarea', { maxLength: 1000 });
   notesIn.value = it?.notes || '';
   const shelfSel = area.shelves ? shelfSelect(area.shelves, editing ? it.shelf ?? null : shelf) : null;
@@ -195,6 +254,7 @@ async function itemForm(it, shelf = null) {
       h('label', {}, 'Flavours ', h('small', {}, '(tap to add, searchable)')), tagsIn, h('div', { class: 'suggest' }, ...chipBtns),
       h('label', {}, 'Drink / use by year ', h('small', {}, '(optional)')), drinkIn),
     h('label', {}, 'Quantity'), qtyIn,
+    h('label', {}, 'Keep at least ', h('small', {}, '(listed as running low below this)')), minIn,
     shelfSel ? [h('label', {}, 'Shelf'), shelfSel] : null,
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
     ...(editing && drinks ? photoField : []),
@@ -209,7 +269,7 @@ async function itemForm(it, shelf = null) {
     err.textContent = '';
     save.disabled = true;
     try {
-      const body = { name: nameIn.value, category: catIn.value, detail: detailIn.value, quantity: qtyIn.value, notes: notesIn.value, tags: tagsIn.value, vintage: vintageIn.value, drink_by: drinkIn.value };
+      const body = { name: nameIn.value, category: catIn.value, detail: detailIn.value, quantity: qtyIn.value, notes: notesIn.value, tags: tagsIn.value, vintage: vintageIn.value, drink_by: drinkIn.value, min_qty: minIn.value };
       let id = it?.id;
       if (shelfSel) body.shelf = shelfSel.value;
       if (editing) {

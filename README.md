@@ -149,6 +149,15 @@ Flavours, vintage, drink-by year and label photo fill-in appear only on wine & d
 - **Move:** tap **⇄ Move** on an item and choose the area and shelf (within the same site).
 - **By voice:** "add 2 PTFE tubes to shelf 3", "remove one bulb from shelf 2", "add a ladder on top".
 
+## Everyday extras
+
+- **Passwords:** tap your name to change yours. Forgotten: a site admin taps **⚙ Site → People → Reset password** for a one-time code (24 hours), used under **Forgot password?**. Owners (and anyone an admin isn't allowed to reset) use the owner code (`JOIN_CODE`) there instead, so keep that code private: it can reset any account.
+- **Export:** buttons at the bottom of the home page download a CSV spreadsheet (photos not included).
+- **Find by voice:** 🎤 beside the search box; ask "where's the PTFE tube?".
+- **Move several / split:** **☑ Move several** at the top of an area; moving a single item asks how many.
+- **Running low, Borrowed, Drink soon, Recently opened:** lists on the home page. Set **Keep at least** on an item, tap **🤝 Lend**, or **🍷 Opened one** (wine sites) with a rating.
+- **Home Assistant:** in **⚙ Site**, create a display link and enter your Home Assistant address, then add the link as a Webpage card.
+
 ## Voice control
 
 On an area page tap **🎤 Voice** (or open `/a/<id>?voice=1`, e.g. from a second QR sticker). Say things like:

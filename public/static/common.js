@@ -62,7 +62,7 @@ export function header({ back } = {}) {
   const bar = h('header', { class: 'bar' },
     back ? h('a', { class: 'btn link', href: back, 'aria-label': 'Back' }, '← Back') : null,
     h('a', { class: 'title', href: '/' }, h('img', { src: '/static/icon.svg', alt: '' }), 'Storage'),
-    h('span', { class: 'who', id: 'who' }),
+    h('button', { class: 'link who', id: 'who', type: 'button', title: 'Change password', onclick: passwordForm }),
     h('button', { class: 'link', type: 'button', onclick: async () => {
       await fetch('/api/logout', { method: 'POST', credentials: 'same-origin' });
       location.href = '/login';
@@ -214,3 +214,21 @@ export function timeAgo(sec) {
 }
 
 export const shelfName = (n) => (n === 0 ? 'On top' : 'Shelf ' + n);
+
+function passwordForm() {
+  const current = h('input', { type: 'password', required: true, autocomplete: 'current-password', maxLength: 200 });
+  const next = h('input', { type: 'password', required: true, autocomplete: 'new-password', minLength: 8, maxLength: 200 });
+  const err = h('div', { class: 'err', role: 'alert' });
+  const form = h('form', {},
+    h('label', {}, 'Current password'), current, h('label', {}, 'New password ', h('small', {}, '(at least 8 characters)')), next, err,
+    h('div', { class: 'row mt' }, h('button', { type: 'button', onclick: () => dlg.close() }, 'Cancel'), h('button', { class: 'primary', type: 'submit' }, 'Change password')));
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try {
+      await api('/api/password', { method: 'POST', body: { current: current.value, password: next.value } });
+      dlg.close();
+      toast('Password changed');
+    } catch (ex) { err.textContent = ex.message; }
+  });
+  const dlg = sheet('Change password', form);
+}

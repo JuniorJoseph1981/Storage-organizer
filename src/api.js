@@ -8,7 +8,11 @@ import { requireSite, isDrinksSite } from './sites.js';
 const MAX_PHOTO_BYTES = 1024 * 1024;
 const MAX_PHOTOS = 4000;
 const ITEM_COLS = 'id, area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, photo, updated_at, ' +
-  '(SELECT shelf FROM item_shelves WHERE item_id = items.id) AS shelf';
+  '(SELECT shelf FROM item_shelves WHERE item_id = items.id) AS shelf, ' +
+  '(SELECT min FROM item_mins WHERE item_id = items.id) AS min_qty, ' +
+  '(SELECT borrower FROM loans WHERE item_id = items.id) AS borrower, ' +
+  '(SELECT ROUND(AVG(rating), 1) FROM drink_log d JOIN areas da ON da.site_id = d.site_id ' +
+  ' WHERE da.id = items.area_id AND d.item_name = items.name COLLATE NOCASE AND d.vintage = items.vintage) AS rating';
 const MAX_SHELVES = 20;
 const AREA_ID_RE = /^[a-z0-9]{4,20}$/;
 
@@ -94,6 +98,15 @@ const saveShelf = (env, itemId, shelf) => (shelf === null
   ? env.DB.prepare('DELETE FROM item_shelves WHERE item_id = ?').bind(itemId)
   : env.DB.prepare('INSERT INTO item_shelves (item_id, shelf) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET shelf = excluded.shelf').bind(itemId, shelf)
 ).run();
+
+// "Tell me when fewer than" (undefined = leave as it is).
+async function saveMin(env, itemId, value) {
+  if (value === undefined) return;
+  const min = value === null || value === '' ? 0 : integer(value, 'Minimum', { min: 0, max: 99999 });
+  await (min
+    ? env.DB.prepare('INSERT INTO item_mins (item_id, min) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET min = excluded.min').bind(itemId, min)
+    : env.DB.prepare('DELETE FROM item_mins WHERE item_id = ?').bind(itemId)).run();
+}
 
 const placeName = (areaName, shelf) => (shelf === null ? areaName : `${areaName} · ${shelf ? 'shelf ' + shelf : 'on top'}`);
 
@@ -235,6 +248,7 @@ export async function createItem(request, env, user, areaId) {
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, t, t).run();
   if (shelf !== null) await saveShelf(env, res.meta.last_row_id, shelf);
+  await saveMin(env, res.meta.last_row_id, body.min_qty);
   await log(env, user, area.site_id, 'add', f.name, placeName(area.name, shelf), f.quantity);
   return json({ id: res.meta.last_row_id }, 201);
 }
@@ -256,11 +270,12 @@ export async function updateItem(request, env, user, id) {
        tags = ?, vintage = ?, drink_by = ?, updated_at = ? WHERE id = ?`,
   ).bind(dest ? dest.id : old.area_id, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, now(), id).run();
   if (shelf !== undefined) await saveShelf(env, id, shelf);
+  await saveMin(env, id, body.min_qty);
   await log(env, user, old.site_id, 'edit', f.name, dest ? dest.name : old.area_name);
   return json({ ok: true });
 }
 
-// Move an item to another area and/or shelf in the same site.
+// Move an item (or some of it) to another area and/or shelf in the same site.
 export async function moveItem(request, env, user, id) {
   const old = await getItem(env, user, id, { write: true });
   const body = await readJson(request);
@@ -268,10 +283,50 @@ export async function moveItem(request, env, user, id) {
   const dest = await getArea(env, user, body.area_id, { write: true });
   if (dest.site_id !== old.site_id) throw new HttpError(400, 'Items can only move between areas of the same site');
   const shelf = shelfIn(dest, body.shelf);
-  await env.DB.prepare('UPDATE items SET area_id = ?, updated_at = ? WHERE id = ?').bind(dest.id, now(), id).run();
-  await saveShelf(env, id, shelf);
-  await log(env, user, old.site_id, 'edit', old.name, placeName(dest.name, shelf));
-  return json({ ok: true, place: placeName(dest.name, shelf) });
+  const all = body.quantity === undefined || body.quantity === null || body.quantity === '';
+  const count = all ? old.quantity : integer(body.quantity, 'How many', { min: 1, max: Math.max(1, old.quantity) });
+  const place = placeName(dest.name, shelf);
+  const t = now();
+
+  const whole = count >= old.quantity;
+  if (dest.id === old.area_id && shelf === (old.shelf ?? null)) {
+    if (whole) return json({ ok: true, place });
+    throw new HttpError(400, 'It is already there');
+  }
+  // The same thing already there just gets more. A borrowed one, or one with its own notes, stays separate.
+  const twin = await env.DB.prepare(
+    `SELECT i.id, i.photo, i.notes FROM items i LEFT JOIN item_shelves h ON h.item_id = i.id
+     WHERE i.area_id = ? AND i.id <> ? AND i.name = ? COLLATE NOCASE AND i.detail = ? COLLATE NOCASE AND i.vintage = ? AND h.shelf IS ?
+       AND NOT EXISTS (SELECT 1 FROM loans WHERE item_id = i.id)`,
+  ).bind(dest.id, id, old.name, old.detail, old.vintage, shelf).first();
+  const lent = await env.DB.prepare('SELECT 1 FROM loans WHERE item_id = ?').bind(id).first();
+  const merge = twin && !lent && (!old.notes || old.notes === twin.notes);
+
+  if (merge) {
+    await env.DB.prepare('UPDATE items SET quantity = MIN(99999, quantity + ?), updated_at = ? WHERE id = ?').bind(count, t, twin.id).run();
+    if (whole) {
+      // Keep the reminder and photo if the one already there has none, then remove the emptied entry.
+      await env.DB.prepare('INSERT OR IGNORE INTO item_mins (item_id, min) SELECT ?, min FROM item_mins WHERE item_id = ?').bind(twin.id, id).run();
+      if (old.photo && !twin.photo) await env.DB.prepare('UPDATE items SET photo = ? WHERE id = ?').bind(old.photo, twin.id).run();
+      else await dropPhoto(env, old.photo);
+      await env.DB.prepare('DELETE FROM items WHERE id = ?').bind(id).run();
+    }
+  } else if (whole) {
+    await env.DB.prepare('UPDATE items SET area_id = ?, updated_at = ? WHERE id = ?').bind(dest.id, t, id).run();
+    await saveShelf(env, id, shelf);
+  } else {
+    let photo = null;
+    const data = old.photo ? await env.PHOTOS.get(old.photo, 'arrayBuffer') : null;
+    if (data) { photo = randomId(24) + '.jpg'; await env.PHOTOS.put(photo, data); } // its own copy
+    const res = await env.DB.prepare(
+      `INSERT INTO items (area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, photo, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).bind(dest.id, old.name, old.category, old.detail, count, old.notes, old.tags, old.vintage, old.drink_by, photo, t, t).run();
+    if (shelf !== null) await saveShelf(env, res.meta.last_row_id, shelf);
+  }
+  if (!whole) await env.DB.prepare('UPDATE items SET quantity = quantity - ?, updated_at = ? WHERE id = ?').bind(count, t, id).run();
+  await log(env, user, old.site_id, 'edit', old.name, place);
+  return json({ ok: true, place });
 }
 
 export async function changeQuantity(request, env, user, id) {

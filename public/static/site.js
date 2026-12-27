@@ -72,6 +72,10 @@ function render() {
     admin && !m.you ? h('button', { type: 'button', onclick: run(async () => {
       await api(`/api/sites/${siteId}/members/${m.id}`, { method: 'PUT', body: { role: m.role === 'admin' ? 'member' : 'admin' } }); load();
     }) }, m.role === 'admin' ? 'Make member' : 'Make admin') : null,
+    admin && !m.you ? h('button', { type: 'button', onclick: run(async () => {
+      const { code } = await api(`/api/sites/${siteId}/members/${m.id}/reset-code`, { method: 'POST', body: {} });
+      prompt(`One-time code for ${m.name}, valid 24 hours. They tap “Forgot password?” on the login screen and enter it.`, fmtCode(code));
+    }) }, 'Reset password') : null,
     admin && !m.you ? h('button', { type: 'button', class: 'danger', onclick: run(async () => {
       if (!confirm(`Remove ${m.name} from ${data.name}?`)) return;
       await api(`/api/sites/${siteId}/members/${m.id}`, { method: 'DELETE' }); load();
@@ -86,6 +90,13 @@ function render() {
         h('button', { type: 'button', onclick: run(async () => { await api(`/api/sites/${siteId}/kiosk`, { method: 'POST', body: { action: 'new' } }); load(); }) }, 'New link'),
         h('button', { type: 'button', onclick: run(async () => { await api(`/api/sites/${siteId}/kiosk`, { method: 'POST', body: { action: 'off' } }); load(); }) }, 'Turn off'))]
         : h('button', { class: 'primary', type: 'button', onclick: run(async () => { await api(`/api/sites/${siteId}/kiosk`, { method: 'POST', body: { action: 'new' } }); load(); }) }, 'Create display link')));
+
+    const haIn = h('input', { type: 'text', value: data.frames || '', maxLength: 400, placeholder: 'e.g. http://192.168.1.50:8123', autocomplete: 'off', autocapitalize: 'off' });
+    out.push(section('Home Assistant address',
+      h('p', { class: 'muted small' }, 'The address you type to open Home Assistant. Only pages at this address may show the display link inside them. Separate two addresses with a space.'),
+      haIn, h('div', { class: 'mt' }, h('button', { type: 'button', onclick: run(async () => {
+        await api(`/api/sites/${siteId}/frames`, { method: 'PUT', body: { addresses: haIn.value } }); toast('Saved'); load();
+      }) }, 'Save address'))));
   }
 
   const canLeave = !(admin && adminCount <= 1);

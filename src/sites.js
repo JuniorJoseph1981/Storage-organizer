@@ -2,6 +2,8 @@
 // Rule: every read or write of inventory data goes through requireSite(); non-members get a plain 404.
 import { HttpError, now, json, readJson, text, randomId, normCode, toB64Url } from './util.js';
 import { isLimited, countAttempt, clientIp, WINDOW } from './auth.js';
+import { sha256Hex } from './util.js';
+import { frameOrigins } from './extras.js';
 
 const SITE_ID_RE = /^[a-z0-9]{4,20}$/;
 
@@ -95,6 +97,7 @@ export async function showSite(env, user, id) {
     members: results.map((m) => ({ id: m.id, name: m.name, role: m.role, you: m.id === user.id, email: role === 'admin' ? m.email : undefined })),
   };
   if (role === 'admin') {
+    out.frames = await frameOrigins(env, id);
     out.join_code = site.join_code;
     out.kiosk_key = site.kiosk_key;
     const inv = await env.DB.prepare('SELECT email, role, created_at FROM invites WHERE site_id = ? AND created_at > ? ORDER BY created_at DESC')
@@ -172,6 +175,27 @@ export async function setMemberRole(request, env, user, id, uid) {
   return json({ ok: true });
 }
 
+// A one-time password reset code for a member. An admin may only do this for someone whose sites they
+// all administer, and never for an owner account, so it can't be used to take over other sites.
+export async function makeResetCode(env, user, id, uid) {
+  await requireSite(env, user, id, { admin: true });
+  const target = await env.DB.prepare('SELECT u.can_create_sites FROM users u JOIN memberships m ON m.user_id = u.id WHERE u.id = ? AND m.site_id = ?')
+    .bind(uid, id).first();
+  if (!target) throw new HttpError(404, 'Member not found');
+  const { n } = await env.DB.prepare(
+    `SELECT COUNT(*) AS n FROM memberships t WHERE t.user_id = ?
+     AND NOT EXISTS (SELECT 1 FROM memberships me WHERE me.site_id = t.site_id AND me.user_id = ? AND me.role = 'admin')`,
+  ).bind(uid, user.id).first();
+  if (target.can_create_sites || n > 0) {
+    throw new HttpError(403, 'You can’t reset this person’s password. An owner can use the owner code on the “Forgot password” screen.');
+  }
+  const code = randomId(12);
+  await env.DB.prepare(
+    'INSERT INTO reset_codes (user_id, code_hash, expires_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at',
+  ).bind(uid, await sha256Hex(code), now() + 86400).run();
+  return json({ code });
+}
+
 // An admin removes someone, or anyone leaves themselves.
 export async function removeMember(env, user, id, uid) {
   const role = await requireSite(env, user, id, { admin: user.id !== uid });
@@ -201,6 +225,8 @@ export async function deleteSite(request, env, user, id) {
     env.DB.prepare('DELETE FROM memberships WHERE site_id = ?').bind(id),
     env.DB.prepare('DELETE FROM invites WHERE site_id = ?').bind(id),
     env.DB.prepare('DELETE FROM site_settings WHERE site_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM site_frames WHERE site_id = ?').bind(id),
+    env.DB.prepare('DELETE FROM drink_log WHERE site_id = ?').bind(id),
     env.DB.prepare('DELETE FROM sites WHERE id = ?').bind(id),
   ]);
   const keys = results.map((r) => r.photo);

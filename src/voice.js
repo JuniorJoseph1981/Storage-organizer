@@ -19,10 +19,14 @@ export async function transcribe(request, env, user) {
   if (typeof audio !== 'string' || !audio.startsWith('UklGR') || !/^[A-Za-z0-9+/]+={0,2}$/.test(audio)) {
     throw new HttpError(400, 'Not a recording');
   }
-  const areaId = text(body.area_id, 'Area', { max: 20, required: true });
-  const area = await env.DB.prepare('SELECT site_id FROM areas WHERE id = ?').bind(areaId).first();
-  if (!area) throw new HttpError(404, 'Area not found');
-  await requireSite(env, user, area.site_id, { write: true, missing: 'Area not found' });
+  // Inside an area (commands) or on the home page (finding things in a site).
+  const areaId = text(body.area_id, 'Area', { max: 20 });
+  let siteId = text(body.site_id, 'Site', { max: 20 });
+  if (areaId) {
+    const area = await env.DB.prepare('SELECT site_id FROM areas WHERE id = ?').bind(areaId).first();
+    if (!area) throw new HttpError(404, 'Area not found');
+    await requireSite(env, user, area.site_id, { write: true, missing: 'Area not found' });
+  } else await requireSite(env, user, siteId);
 
   const key = `voice:${user.id}`;
   if (await isLimited(env, key, PER_WINDOW)) throw new HttpError(429, 'Too many voice commands. Wait a few minutes, or type.');
@@ -30,7 +34,9 @@ export async function transcribe(request, env, user) {
   if (!env.AI) throw new HttpError(503, 'Voice is not set up on this server. Type commands instead.');
 
   // The names in this box help it spell unusual ones (wine names especially).
-  const { results } = await env.DB.prepare('SELECT name FROM items WHERE area_id = ? ORDER BY updated_at DESC LIMIT 30').bind(areaId).all();
+  const { results } = await (areaId
+    ? env.DB.prepare('SELECT name FROM items WHERE area_id = ? ORDER BY updated_at DESC LIMIT 30').bind(areaId)
+    : env.DB.prepare('SELECT i.name FROM items i JOIN areas a ON a.id = i.area_id WHERE a.site_id = ? ORDER BY i.updated_at DESC LIMIT 40').bind(siteId)).all();
   try {
     const out = await env.AI.run(MODEL, {
       audio,
