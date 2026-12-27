@@ -174,3 +174,57 @@ export async function logout(request, env) {
   if (token) await env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(await sha256Hex(token)).run();
   return json({ ok: true }, 200, { 'set-cookie': cookieHeader(request, '', 0) });
 }
+
+// ---- passwords ------------------------------------------------------------------
+function newPassword(value) {
+  if (typeof value !== 'string' || value.length < 8 || value.length > 200) throw new HttpError(400, 'Password must be 8 to 200 characters');
+  return value;
+}
+
+async function storePassword(env, userId, password) {
+  const { hash, salt, iter } = await hashPassword(password);
+  await env.DB.prepare('UPDATE users SET pw_hash = ?, pw_salt = ?, pw_iter = ? WHERE id = ?').bind(hash, salt, iter, userId).run();
+}
+
+// Logged in: needs the current password. Signs out every other device.
+export async function changePassword(request, env, user) {
+  const body = await readJson(request);
+  const password = newPassword(body.password);
+  const current = typeof body.current === 'string' ? body.current.slice(0, 201) : '';
+  const keys = await guard(env, request, 'password', user.email);
+  const row = await env.DB.prepare('SELECT pw_hash, pw_salt, pw_iter FROM users WHERE id = ?').bind(user.id).first();
+  if (!(await safeEqual(await pbkdf2(current, fromB64(row.pw_salt), row.pw_iter), row.pw_hash))) {
+    await Promise.all(keys.map((k) => countAttempt(env, k, WINDOW)));
+    throw new HttpError(403, 'Your current password is not right');
+  }
+  await storePassword(env, user.id, password);
+  const mine = await sha256Hex(readCookie(request, COOKIE) || '');
+  await env.DB.prepare('DELETE FROM sessions WHERE user_id = ? AND token_hash <> ?').bind(user.id, mine).run();
+  return json({ ok: true });
+}
+
+// Forgotten password: a one-time code from a site admin, or the owner code (JOIN_CODE).
+export async function resetPassword(request, env) {
+  const body = await readJson(request);
+  const email = text(body.email, 'Email', { max: 254, required: true }).toLowerCase();
+  const password = newPassword(body.password);
+  const code = typeof body.code === 'string' ? body.code.trim().slice(0, 200) : '';
+  const keys = await guard(env, request, 'reset', email);
+  const user = await env.DB.prepare('SELECT id, email, name FROM users WHERE email = ?').bind(email).first();
+  const secret = (env.JOIN_CODE || '').trim();
+  let ok = !!user && !!secret && (await safeEqual(code, secret));
+  if (user && !ok) {
+    const row = await env.DB.prepare('SELECT code_hash FROM reset_codes WHERE user_id = ? AND expires_at > ?').bind(user.id, now()).first();
+    ok = !!row && (await safeEqual(await sha256Hex(normCode(code)), row.code_hash));
+  }
+  if (!ok) {
+    await Promise.all(keys.map((k) => countAttempt(env, k, WINDOW)));
+    throw new HttpError(403, 'That email and reset code don’t match');
+  }
+  await storePassword(env, user.id, password);
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+    env.DB.prepare('DELETE FROM reset_codes WHERE user_id = ?').bind(user.id),
+  ]);
+  return startSession(env, request, user.id, { ok: true });
+}

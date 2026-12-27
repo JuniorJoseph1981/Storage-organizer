@@ -164,3 +164,9 @@ header.bar > a.btn, header.bar > button { white-space: nowrap; }
 .shelf-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 22px 0 6px; border-bottom: 2px solid var(--brand); }
 .shelf-head h2 { margin: 0; }
 button.link.move { padding: 6px 0 0; min-height: 0; }
+.actions { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.item > .chk { width: 26px; height: 26px; flex: none; }
+.search { display: flex; gap: 8px; }
+.search input { flex: 1; min-width: 0; }
+#find-voice.on { background: var(--danger); color: #fff; }
+details.card summary { cursor: pointer; font-weight: 700; }

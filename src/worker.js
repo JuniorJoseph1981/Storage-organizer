@@ -1,6 +1,7 @@
 // Storage Organizer: one Worker serves the API, the photos and the front-end.
 import { HttpError, json } from './util.js';
-import { currentUser, kioskUser, register, login, logout } from './auth.js';
+import { currentUser, kioskUser, register, login, logout, changePassword, resetPassword } from './auth.js';
+import * as extras from './extras.js';
 import * as api from './api.js';
 import * as sites from './sites.js';
 import { transcribe } from './voice.js';
@@ -52,6 +53,7 @@ async function route(request, env, ctx) {
   // ---- public routes ----
   if (method === 'POST' && pathname === '/api/login') return login(request, env);
   if (method === 'POST' && pathname === '/api/register') return register(request, env);
+  if (method === 'POST' && pathname === '/api/reset') return resetPassword(request, env);
   // The app's own scripts, styles and logo are public (they hold no data); only the pages and API need login.
   if (method === 'GET' && pathname.startsWith('/static/') && !pathname.includes('..')) {
     return asset(env, request, pathname, 'public, no-cache');
@@ -72,6 +74,7 @@ async function route(request, env, ctx) {
     user = await kioskUser(env, request, kioskKey);
     if (user) {
       ctx.kiosk = true;
+      ctx.siteId = user.siteId;
       if (!kioskAllowed(method, pathname)) throw new HttpError(403, 'Not available on the display');
     }
   }
@@ -87,6 +90,19 @@ async function route(request, env, ctx) {
   // ---- logged-in routes ----
   if (isPage) return asset(env, request, pageMatch ? '/area.html' : PAGES[pathname], 'private, no-cache');
   let m;
+  if (method === 'POST' && pathname === '/api/password') return changePassword(request, env, user);
+  if (method === 'GET' && pathname === '/api/overview') return extras.overview(env, user, url);
+  if (method === 'GET' && pathname === '/api/export') return extras.exportCsv(env, user, url);
+  if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/loan$/))) {
+    if (method === 'PUT') return extras.lend(request, env, user, Number(m[1]));
+    if (method === 'DELETE') return extras.giveBack(env, user, Number(m[1]));
+  }
+  if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/open$/)) && method === 'POST') return extras.openOne(request, env, user, Number(m[1]));
+  if ((m = pathname.match(/^\/api\/drinks\/(\d{1,12})$/)) && method === 'PUT') return extras.rateDrink(request, env, user, Number(m[1]));
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/frames$/)) && method === 'PUT') return extras.setFrames(request, env, user, m[1]);
+  if ((m = pathname.match(/^\/api\/sites\/([a-z0-9]{4,20})\/members\/(\d{1,12})\/reset-code$/)) && method === 'POST') {
+    return sites.makeResetCode(env, user, m[1], Number(m[2]));
+  }
   if (method === 'GET' && (m = pathname.match(/^\/photo\/([A-Za-z0-9.]+)$/))) return api.servePhoto(env, user, m[1]);
   if (method === 'POST' && pathname === '/api/logout') return logout(request, env);
   if (method === 'GET' && pathname === '/api/me') return json({ user: { name: user.name, email: user.email, canCreateSites: !!user.can_create_sites } });
@@ -177,7 +193,8 @@ export default {
     const out = new Response(res.body, res);
     for (const [k, v] of Object.entries(SECURITY_HEADERS)) out.headers.set(k, v);
     // Only a page opened with the kiosk key may be framed, and only by the address(es) in FRAME_ANCESTORS.
-    const fa = (env.FRAME_ANCESTORS || '').trim();
+    let fa = (env.FRAME_ANCESTORS || '').trim();
+    if (ctx.kiosk) fa = `${fa} ${await extras.frameOrigins(env, ctx.siteId).catch(() => '')}`.trim();
     if (ctx.kiosk && /^[\w:\/.\-\[\] ]+$/.test(fa)) {
       out.headers.set('content-security-policy', SECURITY_HEADERS['content-security-policy'].replace("frame-ancestors 'none'", `frame-ancestors ${fa}`));
       out.headers.delete('x-frame-options');

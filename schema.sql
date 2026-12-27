@@ -108,6 +108,42 @@ CREATE TABLE IF NOT EXISTS item_shelves (
   shelf      INTEGER NOT NULL
 );
 
+-- "Tell me when I have fewer than this."
+CREATE TABLE IF NOT EXISTS item_mins (
+  item_id    INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  min        INTEGER NOT NULL
+);
+-- Who has borrowed an item.
+CREATE TABLE IF NOT EXISTS loans (
+  item_id    INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  borrower   TEXT NOT NULL,
+  since      INTEGER NOT NULL
+);
+-- Bottles opened, with optional rating. Names are copied so history survives deleting the item.
+CREATE TABLE IF NOT EXISTS drink_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  site_id    TEXT NOT NULL,
+  item_name  TEXT NOT NULL,
+  vintage    TEXT NOT NULL DEFAULT '',
+  area_name  TEXT NOT NULL DEFAULT '',
+  user_name  TEXT NOT NULL,
+  at         INTEGER NOT NULL,
+  rating     INTEGER,
+  note       TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS drink_log_site ON drink_log(site_id, at DESC);
+-- Addresses (e.g. Home Assistant) allowed to show a site's wall display inside their page.
+CREATE TABLE IF NOT EXISTS site_frames (
+  site_id    TEXT PRIMARY KEY,
+  origins    TEXT NOT NULL
+);
+-- One-time password reset codes made by a site admin (only a hash is kept).
+CREATE TABLE IF NOT EXISTS reset_codes (
+  user_id    INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  code_hash  TEXT NOT NULL,
+  expires_at INTEGER NOT NULL
+);
+
 -- Who added / removed / changed what. Names are copied in so the log still
 -- reads correctly after an item or area is deleted.
 CREATE TABLE IF NOT EXISTS activity (

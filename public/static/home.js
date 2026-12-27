@@ -1,9 +1,10 @@
 import { h, $, api, header, areaForm, photoUrl, timeAgo, toast, kiosk, link, itemChips, sheet, pickSite, rememberSite, shelfName } from './common.js';
+import { startMic, micSupported } from './voice-mic.js';
 
 header();
 if (kiosk) {
   document.body.classList.add('kiosk');
-  for (const el of ['#tools', '#activity-head', '#log', '#site-tools']) $(el).hidden = true;
+  for (const el of ['#tools', '#activity-head', '#log', '#site-tools', '#export']) $(el).hidden = true;
 }
 
 const qIn = $('#q');
@@ -27,7 +28,7 @@ async function loadAreas() {
     : [h('p', { class: 'muted' }, 'No areas yet. Tap “New area” to add your first shelf, box or cupboard.')]));
 }
 
-const ACTIONS = { add: 'added', edit: 'edited', delete: 'removed', qty: 'changed', area_add: 'created area', area_edit: 'edited area', area_delete: 'deleted area' };
+const ACTIONS = { lend: 'lent', back: 'got back', open: 'opened', add: 'added', edit: 'edited', delete: 'removed', qty: 'changed', area_add: 'created area', area_edit: 'edited area', area_delete: 'deleted area' };
 async function loadActivity() {
   const { activity } = await api('/api/activity?site=' + site.id);
   $('#log').replaceChildren(...activity.slice(0, 15).map((a) => {
@@ -155,6 +156,77 @@ const newSiteForm = () => simpleForm('New site', 'Name', 'e.g. Office, Holiday h
   location.reload();
 }, 'Each site has its own areas, items and people. You become its admin and get a join code to share.');
 
+// Lists that need attention: running low, borrowed, drink soon, recently opened.
+async function loadOverview() {
+  const o = await api('/api/overview?site=' + site.id);
+  const row = (x, extra) => h('li', {}, h('a', { href: '/a/' + x.area_id }, x.name, x.vintage ? ' ' + x.vintage : ''), h('span', { class: 'muted small' }, ' · ' + x.area_name), ' ', extra);
+  const block = (title, rows) => (rows.length ? h('details', { class: 'card' }, h('summary', {}, `${title} (${rows.length})`), h('ul', { class: 'log' }, ...rows)) : null);
+  const stars = (d) => {
+    const sel = h('select', { 'aria-label': 'Rating for ' + d.item_name }, h('option', { value: '' }, 'Rate…'),
+      ...[5, 4, 3, 2, 1].map((n) => h('option', { value: n, selected: d.rating === n }, '★'.repeat(n))));
+    sel.onchange = async () => {
+      try { await api('/api/drinks/' + d.id, { method: 'PUT', body: { rating: sel.value, note: d.note } }); toast('Rated'); } catch (e) { toast(e.message); }
+    };
+    return sel;
+  };
+  $('#overview').replaceChildren(...[
+    block('🛒 Running low', o.low.map((x) => row(x, h('span', { class: 'chip soon' }, `${x.quantity} of ${x.min}`)))),
+    block('🤝 Borrowed', o.borrowed.map((x) => row(x, h('span', { class: 'chip warn' }, `${x.borrower}, ${timeAgo(x.since)}`)))),
+    block('⏳ Drink or use soon', o.soon.map((x) => row(x, h('span', { class: 'chip' }, 'by ' + x.drink_by)))),
+    block('🍷 Recently opened', o.opened.map((d) => h('li', {}, h('strong', {}, d.item_name, d.vintage ? ' ' + d.vintage : ''),
+      h('div', { class: 'muted small' }, `${d.user_name}, ${timeAgo(d.at)}`, d.note ? ' · ' + d.note : ''), stars(d)))),
+  ].filter(Boolean));
+}
+
+// "Where's the PTFE tube?" -> searches, and says where the best match is.
+const ASKING = /^\s*(?:(?:hey|ok|okay)[, ]+)?(?:where(?:'s| is| are| do i find| can i find)?|find(?: me)?|search(?: for)?|look for|show me|do (?:we|i) have|have (?:we|i) got)\s+(?:(?:the|a|an|my|our|any|some)\s+)?/i;
+let finding = null;
+
+async function findByVoice() {
+  const btn = $('#find-voice');
+  if (finding) return finding();
+  let mic = null, done = false;
+  const stop = () => { done = true; finding = null; btn.classList.remove('on'); mic?.stop(); clearTimeout(limit); };
+  finding = stop;
+  btn.classList.add('on');
+  const limit = setTimeout(() => { stop(); toast('Didn’t hear anything'); }, 10000);
+  try {
+    const started = await startMic({
+      onSpeech: (talking) => { if (talking) clearTimeout(limit); },
+      onClip: async (audio) => {
+        if (done) return;
+        stop();
+        try {
+          const { text } = await api('/api/transcribe', { method: 'POST', body: { audio, site_id: site.id } });
+          const q = text.replace(ASKING, '').replace(/[.?!,]+/g, ' ').trim();
+          if (!q) return toast('Didn’t catch that');
+          qIn.value = q;
+          await doSearch();
+          speakBest(q);
+        } catch (e) { toast(e.message); }
+      },
+    });
+    if (done) started.stop(); else { mic = started; toast('Say what you are looking for'); }
+  } catch {
+    stop();
+    toast('Allow the microphone for this site to search by voice');
+  }
+}
+
+async function speakBest(q) {
+  if (!window.speechSynthesis) return;
+  const all = $('#all').checked && sites.length > 1;
+  const data = await api(`/api/search?site=${all ? 'all' : site.id}&q=` + encodeURIComponent(q)).catch(() => null);
+  if (!data) return;
+  const best = data.items[0];
+  const more = best ? data.items.filter((i) => i.score === best.score).length - 1 : 0;
+  const say = best
+    ? `${best.name}: ${best.area_name}${best.shelf == null ? '' : ', ' + shelfName(best.shelf)}.${more > 0 ? ` And ${more} more.` : ''}`
+    : `I found nothing for ${q}.`;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(new SpeechSynthesisUtterance(say));
+}
+
 async function init() {
   const data = await api('/api/sites');
   sites = data.sites;
@@ -175,6 +247,9 @@ async function init() {
     $('#add-area').onclick = () => areaForm(null, (id) => { location.href = '/a/' + id; }, site.id);
     $('#add-shelves').onclick = shelvesForm;
     loadActivity().catch(() => {});
+    loadOverview().catch(() => {});
+    $('#export-site').href = '/api/export?site=' + site.id;
+    if (micSupported) { $('#find-voice').hidden = false; $('#find-voice').onclick = findByVoice; }
   }
   qIn.value = new URLSearchParams(location.search).get('q') || '';
   loadAreas().catch((e) => toast(e.message));
