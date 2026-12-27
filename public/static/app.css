@@ -1,3 +1,5 @@
+/* The hidden attribute must win over any display rule below. */
+[hidden] { display: none !important; }
 :root {
   --bg: #f4f1ea; --card: #fff; --ink: #1f2a27; --muted: #6a7672; --line: #ddd8cc;
   --brand: #2f6f5e; --brand-ink: #fff; --danger: #b3382c; --chip: #e6efe9;
