@@ -1,4 +1,4 @@
-import { h, $, api, header, areaForm, photoUrl, timeAgo, toast, kiosk, link, itemChips, sheet, pickSite, rememberSite, shelfName } from './common.js';
+import { h, $, api, header, areaForm, photoUrl, timeAgo, toast, kiosk, link, itemChips, sheet, pickSite, rememberSite, shelfName, shortDate } from './common.js';
 import { startMic, micSupported } from './voice-mic.js';
 
 header();
@@ -49,7 +49,7 @@ function groupResults(rows) {
     if (!cats.has(catKey)) cats.set(catKey, { label: it.category || 'Other', best: 0, items: new Map() });
     const cat = cats.get(catKey);
     cat.best = Math.max(cat.best, it.score);
-    const key = (it.name + '|' + it.detail + '|' + it.vintage).toLowerCase();
+    const key = (it.name + '|' + it.detail + '|' + it.vintage + '|' + (it.use_by || '')).toLowerCase();
     if (!cat.items.has(key)) cat.items.set(key, { ...it, where: [] });
     cat.items.get(key).where.push(it);
   }
@@ -175,7 +175,7 @@ async function loadOverview() {
   $('#overview').replaceChildren(...[
     block('🛒 Running low', o.low.map((x) => row(x, h('span', { class: 'chip soon' }, `${x.quantity} of ${x.min}`)))),
     block('🤝 Borrowed', o.borrowed.map((x) => row(x, h('span', { class: 'chip warn' }, `${x.borrower}, ${timeAgo(x.since)}`)))),
-    block('⏳ Drink or use soon', o.soon.map((x) => row(x, h('span', { class: 'chip' }, 'by ' + x.drink_by)))),
+    block('⏳ Drink or use soon', o.soon.map((x) => row(x, h('span', { class: 'chip' }, 'by ' + (typeof x.by_when === 'string' ? shortDate(x.by_when) : x.by_when))))),
     block('🍷 Recently opened', o.opened.map((d) => h('li', {}, h('strong', {}, d.item_name, d.vintage ? ' ' + d.vintage : ''),
       h('div', { class: 'muted small' }, `${d.user_name}, ${timeAgo(d.at)}`, d.note ? ' · ' + d.note : ''), stars(d)))),
   ].filter(Boolean));

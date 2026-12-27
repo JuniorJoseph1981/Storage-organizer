@@ -135,7 +135,7 @@ async function returned(it) {
 
 function openForm(it) {
   const stars = h('select', {}, h('option', { value: '' }, 'Rate it later'), ...[5, 4, 3, 2, 1].map((n) => h('option', { value: n }, '★'.repeat(n))));
-  const note = h('input', { type: 'text', maxLength: 300, autocomplete: 'off', placeholder: 'e.g. great with lamb, buy again' });
+  const note = h('input', { type: 'text', maxLength: 300, autocomplete: 'off', placeholder: area.drinks ? 'e.g. great with lamb, buy again' : 'e.g. buy again' });
   smallForm('Opened: ' + it.name, [h('label', {}, 'Rating'), stars, h('label', {}, 'Note ', h('small', {}, '(optional)')), note], 'Take one out',
     () => api(`/api/items/${it.id}/open`, { method: 'POST', body: { rating: stars.value, note: note.value } }));
 }
@@ -159,7 +159,7 @@ function itemCard(it) {
   const buttons = kiosk ? [] : [
     action('⇄ Move', () => moveForm([it])),
     it.borrower ? action('↩ Returned', () => returned(it)) : action('🤝 Lend', () => lendForm(it)),
-    area.drinks && it.quantity > 0 ? action('🍷 Opened one', () => openForm(it)) : null,
+    area.opens && it.quantity > 0 ? action(area.drinks ? '🍷 Opened one' : '✅ Opened one', () => openForm(it)) : null,
   ];
   // Name across the full width; buttons and quantity underneath. While selecting, the whole card ticks the box.
   return h(pick ? 'label' : 'div', { class: 'card item' + (pick ? ' picking' : '') },
@@ -169,7 +169,7 @@ function itemCard(it) {
       h('div', { class: 'info', onclick: kiosk || pick ? null : () => itemForm(it) },
         h('div', { class: 'nm' }, it.name),
         it.detail ? h('div', { class: 'small' }, it.detail) : null,
-        (it.vintage || it.tags || it.drink_by) ? h('div', { class: 'chips' }, ...itemChips(it)) : null,
+        (it.vintage || it.tags || it.drink_by || it.use_by) ? h('div', { class: 'chips' }, ...itemChips(it)) : null,
         it.notes ? h('div', { class: 'muted small' }, it.notes) : null,
         statusChips(it)),
       pick ? h('span', { class: 'badge' }, '×' + it.quantity) : null),
@@ -240,6 +240,7 @@ async function itemForm(it, shelf = null) {
   tagsIn.addEventListener('input', sync);
   sync();
   const qtyIn = h('input', { type: 'number', value: it ? it.quantity : 1, min: 0, max: 99999, step: 1, inputMode: 'numeric', required: true });
+  const useByIn = h('input', { type: 'date', value: it?.use_by || '' });
   const minIn = h('input', { type: 'number', value: it?.min_qty || '', min: 0, max: 99999, step: 1, inputMode: 'numeric', placeholder: 'no reminder' });
   const notesIn = h('textarea', { maxLength: 1000 });
   notesIn.value = it?.notes || '';
@@ -275,6 +276,7 @@ async function itemForm(it, shelf = null) {
   // Wine-only fields: shown on drinks sites, or where an item already has something in them.
   const drinks = area.drinks || !!(it && (it.tags || it.vintage || it.drink_by));
   const wine = (...els) => (drinks ? els : []);
+  const dated = (area.opens && !area.drinks) || !!it?.use_by; // food gets a full date; wine has a drink-by year
   const form = h('form', {},
     ...(editing || !drinks ? [] : photoField),
     h('label', {}, 'Name'), nameIn,
@@ -286,6 +288,7 @@ async function itemForm(it, shelf = null) {
       h('label', {}, 'Flavours ', h('small', {}, '(tap to add, searchable)')), tagsIn, h('div', { class: 'suggest' }, ...chipBtns),
       h('label', {}, 'Drink / use by year ', h('small', {}, '(optional)')), drinkIn),
     h('label', {}, 'Quantity'), qtyIn,
+    ...(dated ? [h('label', {}, 'Use by ', h('small', {}, '(optional)')), useByIn] : []),
     h('label', {}, 'Keep at least ', h('small', {}, '(listed as running low below this)')), minIn,
     shelfSel ? [h('label', {}, 'Shelf'), shelfSel] : null,
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
@@ -302,6 +305,7 @@ async function itemForm(it, shelf = null) {
     save.disabled = true;
     try {
       const body = { name: nameIn.value, category: catIn.value, detail: detailIn.value, quantity: qtyIn.value, notes: notesIn.value, tags: tagsIn.value, vintage: vintageIn.value, drink_by: drinkIn.value, min_qty: minIn.value };
+      if (dated) body.use_by = useByIn.value;
       let id = it?.id;
       if (shelfSel) body.shelf = shelfSel.value;
       if (editing) {

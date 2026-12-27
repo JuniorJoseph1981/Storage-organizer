@@ -91,8 +91,14 @@ export function itemChips(it) {
     const cls = it.drink_by < year ? ' warn' : it.drink_by === year ? ' soon' : '';
     out.push(h('span', { class: 'chip' + cls }, (it.drink_by < year ? 'Past drink-by ' : 'Drink by ') + it.drink_by));
   }
+  if (it.use_by) {
+    const days = (Date.parse(it.use_by) - Date.parse(new Date().toLocaleDateString('en-CA'))) / 86400000;
+    out.push(h('span', { class: 'chip' + (days < 0 ? ' warn' : days <= 14 ? ' soon' : '') }, (days < 0 ? 'Past use-by ' : 'Use by ') + shortDate(it.use_by)));
+  }
   return out;
 }
+
+export const shortDate = (d) => new Date(d + 'T00:00:00').toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 // Resize on the phone: longest side <= 1280 px, JPEG ~80%. Returns a Blob.
 export async function resizeImage(file, max = 1280, quality = 0.8) {
@@ -175,6 +181,9 @@ export function areaForm(area, onSaved, siteId) {
   const notesIn = h('textarea', { maxLength: 1000 }, area?.notes || '');
   notesIn.value = area?.notes || '';
   const shelvesIn = h('input', { type: 'number', min: 0, max: 20, step: 1, inputMode: 'numeric', value: area?.shelves || 0 });
+  const opensIn = h('input', { type: 'checkbox', class: 'chk', checked: !!area?.opens });
+  let opensTouched = false; // a new area on a wine site is ticked automatically unless you choose
+  opensIn.onchange = () => { opensTouched = true; };
   const picker = photoPicker({ current: photoUrl(area?.photo) });
   const err = h('div', { class: 'err', role: 'alert' });
   const save = h('button', { class: 'primary', type: 'submit' }, 'Save');
@@ -182,6 +191,7 @@ export function areaForm(area, onSaved, siteId) {
     h('label', {}, 'Name'), nameIn,
     h('label', {}, 'Where is it? ', h('small', {}, '(optional)')), locIn,
     h('label', {}, 'Shelves inside ', h('small', {}, '(0 if it has none)')), shelvesIn,
+    h('label', { class: 'allwrap' }, opensIn, 'Food or drink is kept here'),
     h('label', {}, 'Notes ', h('small', {}, '(optional)')), notesIn,
     h('label', {}, 'Photo ', h('small', {}, '(optional)')), picker.el, err,
     h('div', { class: 'row mt' },
@@ -192,6 +202,7 @@ export function areaForm(area, onSaved, siteId) {
     save.disabled = true;
     try {
       const body = { name: nameIn.value, location: locIn.value, shelves: shelvesIn.value, notes: notesIn.value, site_id: area?.site_id || siteId };
+      if (opensTouched) body.opens = opensIn.checked;
       let id = area?.id;
       if (id) await api('/api/areas/' + id, { method: 'PUT', body });
       else id = (await api('/api/areas', { method: 'POST', body })).id;
