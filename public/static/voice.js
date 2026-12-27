@@ -84,12 +84,17 @@ export function openVoice(ctx) {
 
     // Adding only goes to an item with that very name; anything else becomes its own item.
     // Removing and setting may use a shorter name, as long as it can only mean one item.
+    const shelf = cmd.shelf ?? null;
+    if (shelf !== null && (!ctx.getShelves() || shelf > ctx.getShelves())) return say(`There is no shelf ${shelf} here`, { bad: true });
+    const onShelf = (i) => shelf === null || i.shelf === shelf;
+    const label = (i) => (i.shelf == null ? i.name : `${i.name} ${i.shelf ? 'on shelf ' + i.shelf : 'on top'}`);
     let target = null;
     if (!cmd.phrase) target = last && items.find((i) => i.id === last.id);
-    else if (cmd.intent === 'add') target = items.find((i) => sameName(cmd.phrase, i));
     else {
-      const found = findItems(cmd.phrase, items);
-      if (found.length > 1) return say(`Which one? ${found.slice(0, 4).map((i) => i.name).join(', or ')}`, { bad: true });
+      const found = cmd.intent === 'add'
+        ? items.filter((i) => sameName(cmd.phrase, i) && onShelf(i))
+        : findItems(cmd.phrase, items.filter(onShelf));
+      if (found.length > 1) return say(`Which one? ${found.slice(0, 4).map(label).join(', or ')}`, { bad: true });
       target = found[0];
     }
     if (!cmd.phrase && !target) return say('Which item? Say, for example, add 2 batteries', { bad: true });
@@ -97,12 +102,15 @@ export function openVoice(ctx) {
     if (cmd.intent === 'add') {
       if (!target) {
         if (!ctx.canCreate) return say(`I can’t find ${cmd.phrase} in this box`, { bad: true });
-        const name = titleCase(cmd.phrase);
-        const r = await api(`/api/areas/${ctx.areaId}/items`, { method: 'POST', body: { name, quantity: cmd.qty } });
+        // The same thing on another shelf keeps the spelling and details it already has.
+        const twin = items.find((i) => sameName(cmd.phrase, i));
+        const name = twin ? twin.name : titleCase(cmd.phrase);
+        const copy = twin ? { category: twin.category, detail: twin.detail, tags: twin.tags, vintage: twin.vintage, drink_by: twin.drink_by } : {};
+        const r = await api(`/api/areas/${ctx.areaId}/items`, { method: 'POST', body: { ...copy, name, quantity: cmd.qty, shelf } });
         undo.push({ type: 'create', id: r.id, name });
         await ctx.reload();
         last = ctx.getItems().find((i) => i.id === r.id) || null;
-        return say(`Added new item ${name}, ${cmd.qty}`);
+        return say(`Added new item ${name}, ${cmd.qty}${shelf === null ? '' : shelf ? ', on shelf ' + shelf : ', on top'}`);
       }
       const r = await api(`/api/items/${target.id}/quantity`, { method: 'POST', body: { delta: cmd.qty } });
       undo.push({ type: 'qty', id: target.id, delta: cmd.qty, name: target.name });

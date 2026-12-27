@@ -143,6 +143,12 @@ Items keep the exact name you give them. Saying "add 2 Zigbee bulbs" makes its o
 
 Flavours, vintage, drink-by year and label photo fill-in appear only on wine & drinks sites: those with wine, bar, cellar, drinks or champagne in the name, or switched on in **⚙ Site → Wine & drinks**.
 
+## Shelves and moving things
+
+- **Shelves in a cabinet:** open the area, tap **Edit area**, set **Shelves inside**. Each shelf (and "On top") gets its own section with **＋ Add here**. Search results show the shelf.
+- **Move:** tap **⇄ Move** on an item and choose the area and shelf (within the same site).
+- **By voice:** "add 2 PTFE tubes to shelf 3", "remove one bulb from shelf 2", "add a ladder on top".
+
 ## Voice control
 
 On an area page tap **🎤 Voice** (or open `/a/<id>?voice=1`, e.g. from a second QR sticker). Say things like:

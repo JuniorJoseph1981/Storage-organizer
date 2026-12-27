@@ -43,6 +43,15 @@ export function parseCommand(raw) {
   if (UNDO.test(text)) return { intent: 'undo', text };
   if (STOP.test(text)) return { intent: 'stop', text };
 
+  // "... on shelf 2", "... from shelf two", "... on top"
+  let shelf = null;
+  text = text.replace(/\b(?:(?:on|to|onto|in|into|from|off)\s+(?:the\s+)?)?shelf\s+(\d+|one|two|to|too|three|four|for|five|six|seven|eight|nine|ten)\b/, (all, n) => {
+    shelf = /^\d+$/.test(n) ? Number(n) : { to: 2, too: 2, for: 4 }[n] ?? NUM[n];
+    return '';
+  }).replace(/\b(?:on|to|onto|from|off)\s+(?:the\s+)?top(?:\s+of\s+(?:the\s+)?(?:cabinet|cupboard))?$/, () => { shelf = 0; return ''; })
+    .replace(/\s+/g, ' ').trim();
+  const out = (r) => (shelf === null ? r : { ...r, shelf });
+
   // trailing filler: "... into the box", "... please"
   text = text
     .replace(/\b(in|into|to|from|out of|inside|on)\s+(the|this|that|my)?\s*(box|area|container|shelf|cupboard|drawer|tub|bin|crate|tote|fridge)\b.*$/, '')
@@ -54,26 +63,26 @@ export function parseCommand(raw) {
   let m = text.match(/^(.+?)\s+(more|less|fewer)(?:\s+(.*))?$/);
   if (m) {
     const n = takeNumber(m[1].split(' '));
-    if (n && n[1] === m[1].split(' ').length) return { intent: m[2] === 'more' ? 'add' : 'remove', qty: n[0], phrase: (m[3] || '').replace(/^of\s+/, '').trim(), text };
+    if (n && n[1] === m[1].split(' ').length) return out({ intent: m[2] === 'more' ? 'add' : 'remove', qty: n[0], phrase: (m[3] || '').replace(/^of\s+/, '').trim(), text });
   }
-  if (w[0] === 'another') return { intent: 'add', qty: 1, phrase: w.slice(1).join(' ').trim(), text };
+  if (w[0] === 'another') return out({ intent: 'add', qty: 1, phrase: w.slice(1).join(' ').trim(), text });
 
   let intent = null;
   let k = lead(w, SET);
   if (k) intent = 'set';
   if (!intent && (k = lead(w, ADD))) intent = 'add';
   if (!intent && (k = lead(w, REMOVE))) intent = 'remove';
-  if (!intent) return { intent: 'unknown', text };
+  if (!intent) return out({ intent: 'unknown', text });
   w = w.slice(k);
   if (w[0] === 'in' || w[0] === 'into' || w[0] === 'out' || w[0] === 'up') w = w.slice(1);
 
   if (intent === 'set') {
     // "set batteries to 5"
     const idx = w.lastIndexOf('to');
-    if (idx < 1) return { intent: 'unknown', text };
+    if (idx < 1) return out({ intent: 'unknown', text });
     const n = takeNumber(w.slice(idx + 1));
-    if (!n) return { intent: 'unknown', text };
-    return { intent, qty: n[0], phrase: w.slice(0, idx).join(' ').replace(/^the\s+/, ''), text };
+    if (!n) return out({ intent: 'unknown', text });
+    return out({ intent, qty: n[0], phrase: w.slice(0, idx).join(' ').replace(/^the\s+/, ''), text });
   }
 
   let qty = 1;
@@ -82,7 +91,7 @@ export function parseCommand(raw) {
   w = w.filter((x, i) => !(i === 0 && (x === 'of' || x === 'the' || x === 'some' || x === 'x')));
   if (w[0] === 'of') w = w.slice(1);
   if (w[0] === 'the') w = w.slice(1);
-  return { intent, qty, phrase: w.join(' ').replace(/^(bottles?|cans?) of /, '').trim(), text };
+  return out({ intent, qty, phrase: w.join(' ').replace(/^(bottles?|cans?) of /, '').trim(), text });
 }
 
 // ---- matching a spoken name to an item in the box ----

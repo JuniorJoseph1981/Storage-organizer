@@ -97,6 +97,17 @@ CREATE INDEX IF NOT EXISTS items_area ON items(area_id);
 CREATE INDEX IF NOT EXISTS items_category ON items(category COLLATE NOCASE);
 CREATE INDEX IF NOT EXISTS items_photo ON items(photo) WHERE photo IS NOT NULL;
 
+-- Shelves inside an area (e.g. a cabinet with 3 shelves). No row means no shelves.
+CREATE TABLE IF NOT EXISTS area_shelves (
+  area_id    TEXT PRIMARY KEY REFERENCES areas(id) ON DELETE CASCADE,
+  shelves    INTEGER NOT NULL
+);
+-- Which shelf an item is on: 1..n, or 0 for "on top". No row means not on a particular shelf.
+CREATE TABLE IF NOT EXISTS item_shelves (
+  item_id    INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  shelf      INTEGER NOT NULL
+);
+
 -- Who added / removed / changed what. Names are copied in so the log still
 -- reads correctly after an item or area is deleted.
 CREATE TABLE IF NOT EXISTS activity (

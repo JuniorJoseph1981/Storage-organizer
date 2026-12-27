@@ -7,7 +7,9 @@ import { requireSite, isDrinksSite } from './sites.js';
 // so 4,000 photos is about 800 MB. On the free plan KV refuses writes when full; it never bills.
 const MAX_PHOTO_BYTES = 1024 * 1024;
 const MAX_PHOTOS = 4000;
-const ITEM_COLS = 'id, area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, photo, updated_at';
+const ITEM_COLS = 'id, area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, photo, updated_at, ' +
+  '(SELECT shelf FROM item_shelves WHERE item_id = items.id) AS shelf';
+const MAX_SHELVES = 20;
 const AREA_ID_RE = /^[a-z0-9]{4,20}$/;
 
 // ---- helpers ------------------------------------------------------------------
@@ -35,7 +37,8 @@ const isUnique = (e) => /UNIQUE/i.test(String(e && e.message));
 async function getArea(env, user, id, opts = {}) {
   if (!AREA_ID_RE.test(id)) throw new HttpError(404, 'Area not found');
   const area = await env.DB.prepare(
-    'SELECT a.id, a.site_id, s.name AS site_name, a.name, a.location, a.notes, a.photo, a.updated_at FROM areas a JOIN sites s ON s.id = a.site_id WHERE a.id = ?',
+    'SELECT a.id, a.site_id, s.name AS site_name, a.name, a.location, a.notes, a.photo, a.updated_at, COALESCE(h.shelves, 0) AS shelves ' +
+      'FROM areas a JOIN sites s ON s.id = a.site_id LEFT JOIN area_shelves h ON h.area_id = a.id WHERE a.id = ?',
   ).bind(id).first();
   if (!area) throw new HttpError(404, 'Area not found');
   await requireSite(env, user, area.site_id, { ...opts, missing: 'Area not found' });
@@ -44,7 +47,8 @@ async function getArea(env, user, id, opts = {}) {
 
 async function getItem(env, user, id, opts = {}) {
   const item = await env.DB.prepare(
-    `SELECT i.*, a.name AS area_name, a.site_id FROM items i JOIN areas a ON a.id = i.area_id WHERE i.id = ?`,
+    `SELECT i.*, a.name AS area_name, a.site_id, h.shelf FROM items i JOIN areas a ON a.id = i.area_id
+     LEFT JOIN item_shelves h ON h.item_id = i.id WHERE i.id = ?`,
   ).bind(id).first();
   if (!item) throw new HttpError(404, 'Item not found');
   await requireSite(env, user, item.site_id, { ...opts, missing: 'Item not found' });
@@ -60,6 +64,38 @@ function areaFields(body) {
     notes: text(body.notes, 'Notes', { max: 1000 }),
   };
 }
+
+// Shelf count of an area. undefined = leave as it is.
+function shelfCount(value) {
+  if (value === undefined) return undefined;
+  return value === null || value === '' ? 0 : integer(value, 'Number of shelves', { min: 0, max: MAX_SHELVES });
+}
+
+async function saveShelfCount(env, areaId, n) {
+  if (n === undefined) return;
+  await env.DB.batch([
+    n
+      ? env.DB.prepare('INSERT INTO area_shelves (area_id, shelves) VALUES (?, ?) ON CONFLICT(area_id) DO UPDATE SET shelves = excluded.shelves').bind(areaId, n)
+      : env.DB.prepare('DELETE FROM area_shelves WHERE area_id = ?').bind(areaId),
+    // Items on a shelf that no longer exists stay in the area, just not on a shelf.
+    env.DB.prepare('DELETE FROM item_shelves WHERE item_id IN (SELECT id FROM items WHERE area_id = ?) AND (shelf > ? OR ? = 0)').bind(areaId, n, n),
+  ]);
+}
+
+// Which shelf of `area`: null = none, 0 = on top, 1..n.
+function shelfIn(area, value) {
+  if (value === undefined || value === null || value === '') return null;
+  const shelf = integer(value, 'Shelf', { min: 0, max: MAX_SHELVES });
+  if (!area.shelves || shelf > area.shelves) throw new HttpError(400, `${area.name} has no shelf ${shelf}`);
+  return shelf;
+}
+
+const saveShelf = (env, itemId, shelf) => (shelf === null
+  ? env.DB.prepare('DELETE FROM item_shelves WHERE item_id = ?').bind(itemId)
+  : env.DB.prepare('INSERT INTO item_shelves (item_id, shelf) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET shelf = excluded.shelf').bind(itemId, shelf)
+).run();
+
+const placeName = (areaName, shelf) => (shelf === null ? areaName : `${areaName} · ${shelf ? 'shelf ' + shelf : 'on top'}`);
 
 // "Cherry, OAK ; dry" -> "cherry,oak,dry"  (max 12 tags of 30 characters)
 function tagsField(value) {
@@ -99,7 +135,8 @@ export async function listAreas(env, user, url) {
   const siteId = url.searchParams.get('site');
   await requireSite(env, user, siteId);
   const { results } = await env.DB.prepare(
-    `SELECT a.id, a.name, a.location, a.photo, COUNT(i.id) AS item_count
+    `SELECT a.id, a.name, a.location, a.photo, COUNT(i.id) AS item_count,
+            COALESCE((SELECT shelves FROM area_shelves WHERE area_id = a.id), 0) AS shelves
      FROM areas a LEFT JOIN items i ON i.area_id = a.id
      WHERE a.site_id = ?
      GROUP BY a.id ORDER BY a.name COLLATE NOCASE`,
@@ -143,6 +180,7 @@ export async function createArea(request, env, user) {
   const body = await readJson(request);
   await requireSite(env, user, body.site_id, { write: true });
   const f = areaFields(body);
+  const shelves = shelfCount(body.shelves);
   const id = randomId(8);
   const t = now();
   try {
@@ -153,13 +191,16 @@ export async function createArea(request, env, user) {
     if (isUnique(e)) throw new HttpError(409, `An area called "${f.name}" already exists in this site`);
     throw e;
   }
+  await saveShelfCount(env, id, shelves);
   await log(env, user, body.site_id, 'area_add', '', f.name);
   return json({ id }, 201);
 }
 
 export async function updateArea(request, env, user, id) {
   const old = await getArea(env, user, id, { write: true });
-  const f = areaFields(await readJson(request));
+  const body = await readJson(request);
+  const f = areaFields(body);
+  const shelves = shelfCount(body.shelves);
   try {
     await env.DB.prepare('UPDATE areas SET name = ?, location = ?, notes = ?, updated_at = ? WHERE id = ?')
       .bind(f.name, f.location, f.notes, now(), id).run();
@@ -167,6 +208,7 @@ export async function updateArea(request, env, user, id) {
     if (isUnique(e)) throw new HttpError(409, `An area called "${f.name}" already exists in this site`);
     throw e;
   }
+  await saveShelfCount(env, id, shelves);
   await log(env, user, old.site_id, 'area_edit', '', f.name);
   return json({ ok: true, id: old.id });
 }
@@ -184,13 +226,16 @@ export async function deleteArea(env, user, id) {
 // ---- items --------------------------------------------------------------------
 export async function createItem(request, env, user, areaId) {
   const area = await getArea(env, user, areaId, { write: true });
-  const f = itemFields(await readJson(request));
+  const body = await readJson(request);
+  const f = itemFields(body);
+  const shelf = shelfIn(area, body.shelf);
   const t = now();
   const res = await env.DB.prepare(
     `INSERT INTO items (area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, created_at, updated_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, t, t).run();
-  await log(env, user, area.site_id, 'add', f.name, area.name, f.quantity);
+  if (shelf !== null) await saveShelf(env, res.meta.last_row_id, shelf);
+  await log(env, user, area.site_id, 'add', f.name, placeName(area.name, shelf), f.quantity);
   return json({ id: res.meta.last_row_id }, 201);
 }
 
@@ -198,21 +243,35 @@ export async function updateItem(request, env, user, id) {
   const old = await getItem(env, user, id, { write: true });
   const body = await readJson(request);
   const f = itemFields(body);
-  let areaId = old.area_id;
-  let areaName = old.area_name;
+  let dest = null;
   if (body.area_id !== undefined && body.area_id !== old.area_id) {
     if (typeof body.area_id !== 'string') throw new HttpError(400, 'Invalid area');
-    const dest = await getArea(env, user, body.area_id, { write: true });
+    dest = await getArea(env, user, body.area_id, { write: true });
     if (dest.site_id !== old.site_id) throw new HttpError(400, 'Items can only move between areas of the same site');
-    areaId = dest.id;
-    areaName = dest.name;
   }
+  let shelf = body.shelf === undefined ? undefined : shelfIn(dest || await getArea(env, user, old.area_id), body.shelf);
+  if (dest && shelf === undefined) shelf = null; // shelves don't carry over to another area
   await env.DB.prepare(
     `UPDATE items SET area_id = ?, name = ?, category = ?, detail = ?, quantity = ?, notes = ?,
        tags = ?, vintage = ?, drink_by = ?, updated_at = ? WHERE id = ?`,
-  ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, now(), id).run();
-  await log(env, user, old.site_id, 'edit', f.name, areaName);
+  ).bind(dest ? dest.id : old.area_id, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, now(), id).run();
+  if (shelf !== undefined) await saveShelf(env, id, shelf);
+  await log(env, user, old.site_id, 'edit', f.name, dest ? dest.name : old.area_name);
   return json({ ok: true });
+}
+
+// Move an item to another area and/or shelf in the same site.
+export async function moveItem(request, env, user, id) {
+  const old = await getItem(env, user, id, { write: true });
+  const body = await readJson(request);
+  if (typeof body.area_id !== 'string') throw new HttpError(400, 'Choose where to move it');
+  const dest = await getArea(env, user, body.area_id, { write: true });
+  if (dest.site_id !== old.site_id) throw new HttpError(400, 'Items can only move between areas of the same site');
+  const shelf = shelfIn(dest, body.shelf);
+  await env.DB.prepare('UPDATE items SET area_id = ?, updated_at = ? WHERE id = ?').bind(dest.id, now(), id).run();
+  await saveShelf(env, id, shelf);
+  await log(env, user, old.site_id, 'edit', old.name, placeName(dest.name, shelf));
+  return json({ ok: true, place: placeName(dest.name, shelf) });
 }
 
 export async function changeQuantity(request, env, user, id) {
@@ -347,6 +406,7 @@ export async function search(env, user, url) {
   const [items, areas] = await Promise.all([
     env.DB.prepare(
       `SELECT i.id, i.name, i.category, i.detail, i.quantity, i.notes, i.tags, i.vintage, i.drink_by, i.photo,
+              (SELECT shelf FROM item_shelves WHERE item_id = i.id) AS shelf,
               a.id AS area_id, a.name AS area_name, a.location AS area_location, s.id AS site_id, s.name AS site_name
        FROM items i JOIN areas a ON a.id = i.area_id JOIN sites s ON s.id = a.site_id
        WHERE (${it.where}) AND ${scope}

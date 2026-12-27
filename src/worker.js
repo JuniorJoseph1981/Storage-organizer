@@ -144,6 +144,9 @@ async function route(request, env, ctx) {
   if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/quantity$/)) && method === 'POST') {
     return api.changeQuantity(request, env, user, Number(m[1]));
   }
+  if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/move$/)) && method === 'POST') {
+    return api.moveItem(request, env, user, Number(m[1]));
+  }
   if ((m = pathname.match(/^\/api\/items\/(\d{1,12})\/photo$/))) {
     if (method === 'PUT') return api.putPhoto(request, env, user, 'items', Number(m[1]));
     if (method === 'DELETE') return api.removePhoto(env, user, 'items', Number(m[1]));
