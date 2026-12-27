@@ -5,7 +5,10 @@ const FLAVOURS = ['fruity', 'citrus', 'berry', 'tropical', 'crisp', 'dry', 'swee
 if (kiosk) document.body.classList.add('kiosk');
 
 const areaId = location.pathname.split('/').pop();
-header({ back: '/' });
+const params = new URLSearchParams(location.search);
+let focusId = Number(params.get('item')) || null; // opened from a search result: show only that item
+const searched = params.get('q');
+header({ back: searched ? '/?q=' + encodeURIComponent(searched) : '/' });
 if (kiosk) $('.fab-bar').hidden = true;  // the wall display has no editing or voice
 
 let area = null;
@@ -25,7 +28,29 @@ async function load() {
   render();
 }
 
+function showAll() {
+  focusId = null;
+  const u = new URL(location.href);
+  u.searchParams.delete('item');
+  history.replaceState(null, '', u);
+  render();
+}
+
+// Just the item that was tapped in the search results, and where it is.
+function renderOne(it) {
+  $('#top').replaceChildren(
+    h('div', { class: 'muted small' }, area.site_name),
+    h('h1', {}, area.name, it.shelf == null ? '' : ' · ' + shelfName(it.shelf)),
+    h('div', { class: 'muted' }, area.location ? '📍 ' + area.location : 'No location set'));
+  $('#items').replaceChildren(itemCard(it),
+    h('button', { type: 'button', class: 'wide mt', onclick: showAll }, `Show everything in ${area.name}`));
+  $('#bottom').replaceChildren();
+  $('.fab-bar').hidden = true;
+}
+
 function render() {
+  const one = focusId && items.find((i) => i.id === focusId);
+  if (one) return renderOne(one);
   $('#top').replaceChildren(...[
     area.photo ? h('img', { class: 'hero', src: photoUrl(area.photo), alt: 'Photo of ' + area.name }) : null,
     h('div', { class: 'muted small' }, area.site_name),

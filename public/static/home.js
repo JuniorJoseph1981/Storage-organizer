@@ -56,13 +56,16 @@ function groupResults(rows) {
   return [...cats.values()].sort((a, b) => b.best - a.best || a.label.localeCompare(b.label));
 }
 
+// Opens just that item; "Back" returns to these results.
+const itemLink = (w) => link(`/a/${w.area_id}?item=${w.id}&q=${encodeURIComponent(qIn.value.trim())}`);
+
 function resultBlocks(rows, showSite) {
   return groupResults(rows).map((cat) => h('div', { class: 'cat' }, h('h3', {}, cat.label),
     ...[...cat.items.values()].map((it) => h('div', { class: 'res' },
-      h('div', { class: 'nm' }, it.name), it.detail ? h('div', { class: 'muted small' }, it.detail) : null,
+      h('a', { class: 'nm', href: itemLink(it.where[0]) }, it.name), it.detail ? h('div', { class: 'muted small' }, it.detail) : null,
       h('div', { class: 'chips' }, ...itemChips(it)),
       h('ul', {}, ...it.where.map((w) => h('li', {},
-        h('a', { href: link('/a/' + w.area_id) }, '📍 ', w.area_name, w.shelf == null ? null : ' · ' + shelfName(w.shelf),
+        h('a', { href: itemLink(w) }, '📍 ', w.area_name, w.shelf == null ? null : ' · ' + shelfName(w.shelf),
           w.area_location ? h('span', { class: 'muted small' }, ' · ' + w.area_location) : null,
           showSite ? h('span', { class: 'sitepill' }, w.site_name) : null),
         h('span', { class: 'qty-pill' + (w.quantity === 0 ? ' zero' : '') }, '×' + w.quantity))))))));
@@ -159,7 +162,7 @@ const newSiteForm = () => simpleForm('New site', 'Name', 'e.g. Office, Holiday h
 // Lists that need attention: running low, borrowed, drink soon, recently opened.
 async function loadOverview() {
   const o = await api('/api/overview?site=' + site.id);
-  const row = (x, extra) => h('li', {}, h('a', { href: '/a/' + x.area_id }, x.name, x.vintage ? ' ' + x.vintage : ''), h('span', { class: 'muted small' }, ' · ' + x.area_name), ' ', extra);
+  const row = (x, extra) => h('li', {}, h('a', { href: `/a/${x.area_id}?item=${x.id}` }, x.name, x.vintage ? ' ' + x.vintage : ''), h('span', { class: 'muted small' }, ' · ' + x.area_name), ' ', extra);
   const block = (title, rows) => (rows.length ? h('details', { class: 'card' }, h('summary', {}, `${title} (${rows.length})`), h('ul', { class: 'log' }, ...rows)) : null);
   const stars = (d) => {
     const sel = h('select', { 'aria-label': 'Rating for ' + d.item_name }, h('option', { value: '' }, 'Rate…'),
