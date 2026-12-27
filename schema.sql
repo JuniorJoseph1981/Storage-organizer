@@ -144,6 +144,17 @@ CREATE TABLE IF NOT EXISTS reset_codes (
   expires_at INTEGER NOT NULL
 );
 
+-- "Food or drink is kept here": items in the area get the "Opened one" button. No row = follow the site.
+CREATE TABLE IF NOT EXISTS area_flags (
+  area_id    TEXT PRIMARY KEY REFERENCES areas(id) ON DELETE CASCADE,
+  opens      INTEGER NOT NULL
+);
+-- A use-by date (YYYY-MM-DD) for food.
+CREATE TABLE IF NOT EXISTS item_dates (
+  item_id    INTEGER PRIMARY KEY REFERENCES items(id) ON DELETE CASCADE,
+  use_by     TEXT NOT NULL
+);
+
 -- Who added / removed / changed what. Names are copied in so the log still
 -- reads correctly after an item or area is deleted.
 CREATE TABLE IF NOT EXISTS activity (

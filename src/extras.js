@@ -70,8 +70,11 @@ export async function overview(env, user, url) {
   const [low, borrowed, soon, opened] = await env.DB.batch([
     env.DB.prepare(`SELECT ${cols}, m.min ${from} JOIN item_mins m ON m.item_id = i.id WHERE a.site_id = ? AND i.quantity < m.min ORDER BY i.name LIMIT 100`).bind(site),
     env.DB.prepare(`SELECT ${cols}, l.borrower, l.since ${from} JOIN loans l ON l.item_id = i.id WHERE a.site_id = ? ORDER BY l.since LIMIT 100`).bind(site),
-    env.DB.prepare(`SELECT ${cols}, i.drink_by ${from} WHERE a.site_id = ? AND i.quantity > 0 AND i.drink_by <= ? ORDER BY i.drink_by, i.name LIMIT 100`)
-      .bind(site, new Date().getUTCFullYear() + 1),
+    // Wine: drink-by year this year or next. Food: use-by date within 14 days.
+    env.DB.prepare(`SELECT ${cols}, COALESCE(d.use_by, i.drink_by) AS by_when ${from} LEFT JOIN item_dates d ON d.item_id = i.id
+       WHERE a.site_id = ? AND i.quantity > 0 AND (d.use_by <= ? OR (d.use_by IS NULL AND i.drink_by <= ?))
+       ORDER BY CAST(by_when AS TEXT), i.name LIMIT 100`)
+      .bind(site, new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10), new Date().getUTCFullYear() + 1),
     env.DB.prepare('SELECT id, item_name, vintage, user_name, at, rating, note FROM drink_log WHERE site_id = ? ORDER BY at DESC, id DESC LIMIT 20').bind(site),
   ]);
   return json({ low: low.results, borrowed: borrowed.results, soon: soon.results, opened: opened.results });
@@ -91,17 +94,18 @@ export async function exportCsv(env, user, url) {
   const scope = site === 'all' ? 'a.site_id IN (SELECT site_id FROM memberships WHERE user_id = ?)' : 'a.site_id = ?';
   const { results } = await env.DB.prepare(
     `SELECT s.name AS site, a.name AS area, a.location, h.shelf, i.name, i.category, i.detail, i.quantity, m.min,
-            i.vintage, i.tags, i.drink_by, l.borrower, i.notes
+            i.vintage, i.tags, i.drink_by, d.use_by, l.borrower, i.notes
      FROM areas a JOIN sites s ON s.id = a.site_id
      LEFT JOIN items i ON i.area_id = a.id
      LEFT JOIN item_shelves h ON h.item_id = i.id
      LEFT JOIN item_mins m ON m.item_id = i.id
      LEFT JOIN loans l ON l.item_id = i.id
+     LEFT JOIN item_dates d ON d.item_id = i.id
      WHERE ${scope} ORDER BY s.name, a.name, h.shelf, i.name`,
   ).bind(site === 'all' ? user.id : site).all();
-  const head = ['Site', 'Area', 'Location', 'Shelf', 'Item', 'Category', 'Detail', 'Quantity', 'Minimum', 'Vintage', 'Flavours', 'Drink by', 'Borrowed by', 'Notes'];
+  const head = ['Site', 'Area', 'Location', 'Shelf', 'Item', 'Category', 'Detail', 'Quantity', 'Minimum', 'Vintage', 'Flavours', 'Drink by', 'Use by', 'Borrowed by', 'Notes'];
   const rows = results.map((r) => [r.site, r.area, r.location, r.shelf === 0 ? 'On top' : r.shelf, r.name, r.category, r.detail, r.quantity, r.min,
-    r.vintage, r.tags, r.drink_by, r.borrower, r.notes]);
+    r.vintage, r.tags, r.drink_by, r.use_by, r.borrower, r.notes]);
   const csv = '\ufeff' + [head, ...rows].map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
   return new Response(csv, {
     headers: {

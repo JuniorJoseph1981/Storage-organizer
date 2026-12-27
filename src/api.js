@@ -9,6 +9,7 @@ const MAX_PHOTO_BYTES = 1024 * 1024;
 const MAX_PHOTOS = 4000;
 const ITEM_COLS = 'id, area_id, name, category, detail, quantity, notes, tags, vintage, drink_by, photo, updated_at, ' +
   '(SELECT shelf FROM item_shelves WHERE item_id = items.id) AS shelf, ' +
+  '(SELECT use_by FROM item_dates WHERE item_id = items.id) AS use_by, ' +
   '(SELECT min FROM item_mins WHERE item_id = items.id) AS min_qty, ' +
   '(SELECT borrower FROM loans WHERE item_id = items.id) AS borrower, ' +
   '(SELECT ROUND(AVG(rating), 1) FROM drink_log d JOIN areas da ON da.site_id = d.site_id ' +
@@ -51,8 +52,8 @@ async function getArea(env, user, id, opts = {}) {
 
 async function getItem(env, user, id, opts = {}) {
   const item = await env.DB.prepare(
-    `SELECT i.*, a.name AS area_name, a.site_id, h.shelf FROM items i JOIN areas a ON a.id = i.area_id
-     LEFT JOIN item_shelves h ON h.item_id = i.id WHERE i.id = ?`,
+    `SELECT i.*, a.name AS area_name, a.site_id, h.shelf, d.use_by FROM items i JOIN areas a ON a.id = i.area_id
+     LEFT JOIN item_shelves h ON h.item_id = i.id LEFT JOIN item_dates d ON d.item_id = i.id WHERE i.id = ?`,
   ).bind(id).first();
   if (!item) throw new HttpError(404, 'Item not found');
   await requireSite(env, user, item.site_id, { ...opts, missing: 'Item not found' });
@@ -106,6 +107,29 @@ async function saveMin(env, itemId, value) {
   await (min
     ? env.DB.prepare('INSERT INTO item_mins (item_id, min) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET min = excluded.min').bind(itemId, min)
     : env.DB.prepare('DELETE FROM item_mins WHERE item_id = ?').bind(itemId)).run();
+}
+
+// Use-by date (undefined = leave as it is, empty = none).
+function useByIn(value) {
+  if (value === undefined) return undefined;
+  if (value === null || value === '') return '';
+  if (!/^20\d\d-\d\d-\d\d$/.test(value) || Number.isNaN(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value) {
+    throw new HttpError(400, 'Use by must be a date');
+  }
+  return value;
+}
+async function saveUseBy(env, itemId, date) {
+  if (date === undefined) return;
+  await (date
+    ? env.DB.prepare('INSERT INTO item_dates (item_id, use_by) VALUES (?, ?) ON CONFLICT(item_id) DO UPDATE SET use_by = excluded.use_by').bind(itemId, date)
+    : env.DB.prepare('DELETE FROM item_dates WHERE item_id = ?').bind(itemId)).run();
+}
+
+// "Food or drink is kept here" (undefined = leave as it is).
+async function saveOpens(env, areaId, value) {
+  if (value === undefined) return;
+  await env.DB.prepare('INSERT INTO area_flags (area_id, opens) VALUES (?, ?) ON CONFLICT(area_id) DO UPDATE SET opens = excluded.opens')
+    .bind(areaId, value ? 1 : 0).run();
 }
 
 const placeName = (areaName, shelf) => (shelf === null ? areaName : `${areaName} · ${shelf ? 'shelf ' + shelf : 'on top'}`);
@@ -186,6 +210,8 @@ export async function showArea(env, user, id) {
     `SELECT ${ITEM_COLS} FROM items WHERE area_id = ? ORDER BY category COLLATE NOCASE, name COLLATE NOCASE`,
   ).bind(id).all();
   area.drinks = await isDrinksSite(env, area.site_id, area.site_name);
+  const flag = await env.DB.prepare('SELECT opens FROM area_flags WHERE area_id = ?').bind(id).first();
+  area.opens = flag ? !!flag.opens : area.drinks;
   return json({ area, items: results });
 }
 
@@ -205,6 +231,7 @@ export async function createArea(request, env, user) {
     throw e;
   }
   await saveShelfCount(env, id, shelves);
+  await saveOpens(env, id, body.opens);
   await log(env, user, body.site_id, 'area_add', '', f.name);
   return json({ id }, 201);
 }
@@ -222,6 +249,7 @@ export async function updateArea(request, env, user, id) {
     throw e;
   }
   await saveShelfCount(env, id, shelves);
+  await saveOpens(env, id, body.opens);
   await log(env, user, old.site_id, 'area_edit', '', f.name);
   return json({ ok: true, id: old.id });
 }
@@ -241,6 +269,7 @@ export async function createItem(request, env, user, areaId) {
   const area = await getArea(env, user, areaId, { write: true });
   const body = await readJson(request);
   const f = itemFields(body);
+  const useBy = useByIn(body.use_by);
   const shelf = shelfIn(area, body.shelf);
   const t = now();
   const res = await env.DB.prepare(
@@ -249,6 +278,7 @@ export async function createItem(request, env, user, areaId) {
   ).bind(areaId, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, t, t).run();
   if (shelf !== null) await saveShelf(env, res.meta.last_row_id, shelf);
   await saveMin(env, res.meta.last_row_id, body.min_qty);
+  await saveUseBy(env, res.meta.last_row_id, useBy);
   await log(env, user, area.site_id, 'add', f.name, placeName(area.name, shelf), f.quantity);
   return json({ id: res.meta.last_row_id }, 201);
 }
@@ -257,6 +287,7 @@ export async function updateItem(request, env, user, id) {
   const old = await getItem(env, user, id, { write: true });
   const body = await readJson(request);
   const f = itemFields(body);
+  const useBy = useByIn(body.use_by);
   let dest = null;
   if (body.area_id !== undefined && body.area_id !== old.area_id) {
     if (typeof body.area_id !== 'string') throw new HttpError(400, 'Invalid area');
@@ -271,6 +302,7 @@ export async function updateItem(request, env, user, id) {
   ).bind(dest ? dest.id : old.area_id, f.name, f.category, f.detail, f.quantity, f.notes, f.tags, f.vintage, f.drink_by, now(), id).run();
   if (shelf !== undefined) await saveShelf(env, id, shelf);
   await saveMin(env, id, body.min_qty);
+  await saveUseBy(env, id, useBy);
   await log(env, user, old.site_id, 'edit', f.name, dest ? dest.name : old.area_name);
   return json({ ok: true });
 }
@@ -297,8 +329,8 @@ export async function moveItem(request, env, user, id) {
   const twin = await env.DB.prepare(
     `SELECT i.id, i.photo, i.notes FROM items i LEFT JOIN item_shelves h ON h.item_id = i.id
      WHERE i.area_id = ? AND i.id <> ? AND i.name = ? COLLATE NOCASE AND i.detail = ? COLLATE NOCASE AND i.vintage = ? AND h.shelf IS ?
-       AND NOT EXISTS (SELECT 1 FROM loans WHERE item_id = i.id)`,
-  ).bind(dest.id, id, old.name, old.detail, old.vintage, shelf).first();
+       AND (SELECT use_by FROM item_dates WHERE item_id = i.id) IS ? AND NOT EXISTS (SELECT 1 FROM loans WHERE item_id = i.id)`,
+  ).bind(dest.id, id, old.name, old.detail, old.vintage, shelf, old.use_by ?? null).first();
   const lent = await env.DB.prepare('SELECT 1 FROM loans WHERE item_id = ?').bind(id).first();
   const merge = twin && !lent && (!old.notes || old.notes === twin.notes);
 
@@ -323,6 +355,7 @@ export async function moveItem(request, env, user, id) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     ).bind(dest.id, old.name, old.category, old.detail, count, old.notes, old.tags, old.vintage, old.drink_by, photo, t, t).run();
     if (shelf !== null) await saveShelf(env, res.meta.last_row_id, shelf);
+    if (old.use_by) await saveUseBy(env, res.meta.last_row_id, old.use_by);
   }
   if (!whole) await env.DB.prepare('UPDATE items SET quantity = quantity - ?, updated_at = ? WHERE id = ?').bind(count, t, id).run();
   await log(env, user, old.site_id, 'edit', old.name, place);
@@ -462,6 +495,7 @@ export async function search(env, user, url) {
     env.DB.prepare(
       `SELECT i.id, i.name, i.category, i.detail, i.quantity, i.notes, i.tags, i.vintage, i.drink_by, i.photo,
               (SELECT shelf FROM item_shelves WHERE item_id = i.id) AS shelf,
+              (SELECT use_by FROM item_dates WHERE item_id = i.id) AS use_by,
               a.id AS area_id, a.name AS area_name, a.location AS area_location, s.id AS site_id, s.name AS site_name
        FROM items i JOIN areas a ON a.id = i.area_id JOIN sites s ON s.id = a.site_id
        WHERE (${it.where}) AND ${scope}

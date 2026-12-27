@@ -155,7 +155,7 @@ Flavours, vintage, drink-by year and label photo fill-in appear only on wine & d
 - **Export:** buttons at the bottom of the home page download a CSV spreadsheet (photos not included).
 - **Find by voice:** 🎤 beside the search box; ask "where's the PTFE tube?".
 - **Move several / split:** **☑ Move several** at the top of an area; moving a single item asks how many.
-- **Running low, Borrowed, Drink soon, Recently opened:** lists on the home page. Set **Keep at least** on an item, tap **🤝 Lend**, or **🍷 Opened one** (wine sites) with a rating.
+- **Running low, Borrowed, Drink soon, Recently opened:** lists on the home page. Set **Keep at least** on an item, tap **🤝 Lend**, or **Opened one** with a rating. **Opened one** appears in areas where **Food or drink is kept here** is ticked (Edit area; wine sites are ticked automatically); food there can have a **Use by** date.
 - **Home Assistant:** in **⚙ Site**, create a display link and enter your Home Assistant address, then add the link as a Webpage card.
 
 ## Voice control

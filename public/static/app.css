@@ -184,3 +184,18 @@ header.bar { gap: 6px; }
 header.bar button.who { display: block; flex: 0 1 auto; padding: 0 4px; }
 @media (max-width: 360px) { header.bar a.title { font-size: 0; } }
 .fab-bar button { white-space: nowrap; padding: 0 10px; }
+
+/* Tablets (iPad and up): use the width, with cards side by side. */
+@media (min-width: 700px) {
+  main, header.bar { max-width: 1120px; padding-left: 24px; padding-right: 24px; }
+  #items, #areas, #overview, .cat { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 10px; align-items: stretch; }
+  #items > *, #areas > *, #overview > *, .cat > * { margin: 0; }
+  #items > .cat-head, #items > .shelf-head, #items > p, #items > button, .cat > h3 { grid-column: 1 / -1; margin-top: 14px; }
+  #items > .card.item { display: flex; flex-direction: column; justify-content: space-between; }
+  #overview { align-items: start; }
+  .banner { max-width: 240px; }
+  .hero { max-height: 340px; }
+  dialog { margin: auto; border-radius: 18px; }
+}
+a.card.area-card { display: flex; }
+#overview:not(:empty) { margin-top: 12px; }
